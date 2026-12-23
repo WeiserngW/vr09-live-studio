@@ -568,21 +568,12 @@ export function DeepEditView() {
               />
               <TouchFader
                 orientation="horizontal"
-                label="Pitch Depth"
+                label="Mod Depth"
                 value={synth.lfoDepth}
                 min={0}
                 max={127}
                 accent="red"
                 onChange={(v) => setSynthLfo({ lfoDepth: v })}
-              />
-              <TouchFader
-                orientation="horizontal"
-                label="Filter Depth"
-                value={activePartial.filterEnvDepth}
-                min={0}
-                max={127}
-                accent="sky"
-                onChange={(v) => setSynthPartialParam('filterEnvDepth', v)}
               />
             </section>
           </div>
