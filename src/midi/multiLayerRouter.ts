@@ -74,6 +74,9 @@ export class MultiLayerRouter {
 
   setLayers(nextLayers: LayerConfig[]): void {
     const prevById = new Map(this.layers.map((l) => [l.id, l]));
+    const prevSustainChannels = this.sustainDown
+      ? this.getActiveSustainChannels(this.layers)
+      : null;
     const capped = nextLayers.slice(0, MAX_ROUTER_LAYERS).map((l) => ({ ...l }));
     const nextById = new Map(capped.map((l) => [l.id, l]));
 
@@ -125,6 +128,16 @@ export class MultiLayerRouter {
 
     this.layers = capped;
 
+    // Release hardware sustain damper on any channel that no longer has an active passSustain layer
+    if (prevSustainChannels) {
+      const nextSustainChannels = this.getActiveSustainChannels(capped);
+      for (const ch of prevSustainChannels) {
+        if (!nextSustainChannels.has(ch)) {
+          this.sink.sendCC(ch, 64, 0);
+        }
+      }
+    }
+
     // Trim excess voices if a layer's voiceCap was reduced
     for (const layer of this.layers) {
       if (layer.voiceMode === 'cap') {
@@ -156,6 +169,12 @@ export class MultiLayerRouter {
   setEnabled(enabled: boolean): void {
     if (this.enabled && !enabled) {
       this.releaseAllTrackedVoices();
+      if (this.sustainDown) {
+        for (const ch of this.getActiveSustainChannels(this.layers)) {
+          this.sink.sendCC(ch, 64, 0);
+        }
+        this.sustainDown = false;
+      }
     }
     this.enabled = enabled;
   }
@@ -342,11 +361,12 @@ export class MultiLayerRouter {
           const currentVoice = this.voices.find((v) => v.layerId === layer.id);
           if (
             currentVoice &&
+            currentVoice.heldByKey &&
             currentVoice.inputNote === extreme.inputNote &&
             currentVoice.outputNote === extremeOut &&
             currentVoice.channel === channel
           ) {
-            // Current extreme note is still the extreme — do not retrigger
+            // Current extreme note is still held as the extreme — do not retrigger
             break;
           }
 
@@ -568,6 +588,16 @@ export class MultiLayerRouter {
     }
     this.voices = [];
     this.layerHeldNotes.clear();
+  }
+
+  private getActiveSustainChannels(layers: LayerConfig[]): Set<number> {
+    const channels = new Set<number>();
+    for (const layer of layers) {
+      if (layer.enabled && !layer.muted && layer.passSustain) {
+        channels.add(clampChannel(layer.channel));
+      }
+    }
+    return channels;
   }
 
   private getLayerVoiceCount(layerId: string): number {

@@ -177,6 +177,32 @@ describe('MultiLayerRouter', () => {
       expect(sink.sendNoteOff).toHaveBeenCalledWith(4, 72, 0);
       expect(router.getActiveVoiceCount()).toBe(0);
     });
+
+    it('sends CC 64 = 0 to channels losing active passSustain on layer mute, removal, or router disable while sustain is down', () => {
+      const sink = createMockSink();
+      const router = new MultiLayerRouter(sink);
+
+      const piano = makeLayer({ id: 'piano', channel: 4, passSustain: true });
+      const strings = makeLayer({ id: 'strings', channel: 5, passSustain: true });
+      router.setLayers([piano, strings]);
+
+      // Hold sustain pedal and play a note
+      router.handleIncomingMidi(ccBytes(4, 64, 127));
+      router.handleIncomingMidi(noteOnBytes(4, 60, 90));
+      router.handleIncomingMidi(noteOffBytes(4, 60));
+
+      // Mute strings -> channel 5 loses active passSustain, so CC 64 = 0 MUST be sent to ch 5 (not ch 4)
+      (sink.sendCC as ReturnType<typeof vi.fn>).mockClear();
+      router.setLayers([piano, { ...strings, muted: true }]);
+      expect(sink.sendCC).toHaveBeenCalledWith(5, 64, 0);
+      expect(sink.sendCC).not.toHaveBeenCalledWith(4, 64, 0);
+
+      // Disable router while sustain is still down -> channel 4 must receive CC 64 = 0
+      (sink.sendCC as ReturnType<typeof vi.fn>).mockClear();
+      router.setEnabled(false);
+      expect(sink.sendCC).toHaveBeenCalledWith(4, 64, 0);
+      expect(router.getActiveVoiceCount()).toBe(0);
+    });
   });
 
   describe('3. Same-Note Retrigger Dedup under Sustain (CC 64 = 127)', () => {
@@ -338,6 +364,41 @@ describe('MultiLayerRouter', () => {
       expect(sink.sendNoteOff).toHaveBeenCalledWith(6, 67, 0);
       expect(sink.sendNoteOn).toHaveBeenLastCalledWith(6, 64, 92);
       expect(router.getActiveVoiceCount()).toBe(1);
+    });
+
+    it('lowest/highest mode retriggers and restores heldByKey when re-pressing a sustained extreme note', () => {
+      const sink = createMockSink();
+      const router = new MultiLayerRouter(sink);
+      router.setLayers([
+        makeLayer({ id: 'bass', channel: 3, voiceMode: 'lowest', passSustain: true }),
+      ]);
+
+      // Press sustain pedal, play C3 (48), and release key -> sustained (!heldByKey)
+      router.handleIncomingMidi(ccBytes(4, 64, 127));
+      router.handleIncomingMidi(noteOnBytes(4, 48, 90));
+      router.handleIncomingMidi(noteOffBytes(4, 48));
+      expect(router.getActiveVoiceCount()).toBe(1);
+      expect(router.getActiveVoices()[0].heldByKey).toBe(false);
+      expect(router.getActiveVoices()[0].sustained).toBe(true);
+
+      // Re-press C3 (48) while still sustained -> MUST emit Note Off then Note On and restore heldByKey = true
+      sink.events.length = 0;
+      router.handleIncomingMidi(noteOnBytes(4, 48, 110));
+      expect(sink.events).toEqual([
+        { type: 'noteOff', args: [3, 48, 0] },
+        { type: 'noteOn', args: [3, 48, 110] },
+      ]);
+      expect(router.getActiveVoiceCount()).toBe(1);
+      expect(router.getActiveVoices()[0].heldByKey).toBe(true);
+
+      // Release sustain pedal while key is STILL held -> voice stays sounding because heldByKey is true
+      router.handleIncomingMidi(ccBytes(4, 64, 0));
+      expect(router.getActiveVoiceCount()).toBe(1);
+
+      // Release key -> Note Off emitted cleanly
+      router.handleIncomingMidi(noteOffBytes(4, 48));
+      expect(sink.sendNoteOff).toHaveBeenLastCalledWith(3, 48, 0);
+      expect(router.getActiveVoiceCount()).toBe(0);
     });
 
     it('mono mode uses last-note priority and cap mode steals oldest voice within that layer only', () => {
