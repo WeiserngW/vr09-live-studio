@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+
+  /* Roland VR-09 Hardware Theme Tokens */
+  --vr-bg: #111214;
+  --vr-panel: #1C1F24;
+  --vr-panel-elevated: #242830;
+  --vr-border: #2C3038;
+  --vr-red: #E3262E;
+  --vr-amber: #F59E0B;
+  --vr-text: #F3F4F6;
+  --vr-muted: #9CA3AF;
+
+  /* Authentic Drawbar Cap Tokens */
+  --vr-drawbar-brown: #6B3E26;
+  --vr-drawbar-ivory: #F4F1EA;
+  --vr-drawbar-black: #181A1F;
+}
+
+@theme inline {
+  --color-vr-bg: var(--vr-bg);
+  --color-vr-panel: var(--vr-panel);
+  --color-vr-panel-elevated: var(--vr-panel-elevated);
+  --color-vr-border: var(--vr-border);
+  --color-vr-red: var(--vr-red);
+  --color-vr-amber: var(--vr-amber);
+  --color-vr-text: var(--vr-text);
+  --color-vr-muted: var(--vr-muted);
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    background-color: var(--vr-bg);
+    color: var(--vr-text);
+    font-family:
+      system-ui,
+      -apple-system,
+      BlinkMacSystemFont,
+      "Segoe UI",
+      Roboto,
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.touch-none {
+  touch-action: none;
+}
+
+.lcd-readout {
+  font-family:
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    "Liberation Mono",
+    monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--vr-amber);
+}

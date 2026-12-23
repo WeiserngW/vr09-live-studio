@@ -1,0 +1,18 @@
+{
+  "name": "Roland VR-09 Live Studio",
+  "short_name": "VR-09 Studio",
+  "description": "Offline-first touch Web MIDI companion and multi-layer router for the Roland V-Combo VR-09",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#111214",
+  "theme_color": "#111214",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
