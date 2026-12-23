@@ -5,6 +5,7 @@ import type { MidiLogEntry } from '../types';
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('MidiService', () => {
@@ -84,5 +85,92 @@ describe('MidiService', () => {
     expect(rxLogs[0].type).toBe('note');
     expect(rxLogs[0].channel).toBe(1);
     expect(rxLogs[0].hex).toBe('90 3C 64');
+  });
+
+  it('clears stale ports, detaches onmidimessage, and updates status on hot-unplug', async () => {
+    const mockInput = {
+      id: 'in-vr09',
+      name: 'Roland VR-09',
+      manufacturer: 'Roland',
+      state: 'connected' as MIDIPortDeviceState,
+      onmidimessage: null as ((ev: MIDIMessageEvent) => void) | null,
+    };
+    const mockOutput = {
+      id: 'out-vr09',
+      name: 'Roland VR-09',
+      manufacturer: 'Roland',
+      state: 'connected' as MIDIPortDeviceState,
+      send: vi.fn(),
+    };
+    const mockAccess = {
+      inputs: new Map([[mockInput.id, mockInput]]),
+      outputs: new Map([[mockOutput.id, mockOutput]]),
+      onstatechange: null as ((ev: Event) => void) | null,
+    };
+
+    vi.stubGlobal('navigator', {
+      requestMIDIAccess: vi.fn().mockResolvedValue(mockAccess),
+    });
+
+    const svc = new MidiService();
+    const statusChanges: string[] = [];
+    const portChanges = vi.fn();
+    svc.onStatusChange((s) => statusChanges.push(s));
+    svc.onPortsChange(portChanges);
+
+    const status = await svc.init();
+    expect(status).toBe('connected');
+    expect(svc.getSelectedInputId()).toBe('in-vr09');
+    expect(svc.getSelectedOutputId()).toBe('out-vr09');
+    expect(mockInput.onmidimessage).not.toBeNull();
+
+    // Simulate hot-unplug of both ports
+    mockInput.state = 'disconnected';
+    mockOutput.state = 'disconnected';
+    mockAccess.onstatechange?.(new Event('statechange'));
+
+    expect(mockInput.onmidimessage).toBeNull();
+    expect(svc.getSelectedInputId()).toBeNull();
+    expect(svc.getSelectedOutputId()).toBeNull();
+    expect(svc.getStatus()).toBe('disconnected');
+    expect(statusChanges[statusChanges.length - 1]).toBe('disconnected');
+    expect(portChanges).toHaveBeenCalled();
+  });
+
+  it('exits Demo Mode and transmits to hardware when a real output port is selected', async () => {
+    const mockOutput = {
+      id: 'out-vr09',
+      name: 'Roland VR-09',
+      manufacturer: 'Roland',
+      state: 'connected' as MIDIPortDeviceState,
+      send: vi.fn(),
+    };
+    const mockAccess = {
+      inputs: new Map(),
+      outputs: new Map([[mockOutput.id, mockOutput]]),
+      onstatechange: null as ((ev: Event) => void) | null,
+    };
+
+    vi.stubGlobal('navigator', {
+      requestMIDIAccess: vi.fn().mockResolvedValue(mockAccess),
+    });
+
+    const svc = new MidiService();
+    await svc.init();
+
+    // User switches into Demo Mode, then picks a real hardware output port
+    svc.setDemoMode(true);
+    expect(svc.isDemoMode()).toBe(true);
+    expect(svc.getStatus()).toBe('demo');
+
+    svc.selectOutput('out-vr09');
+    expect(svc.isDemoMode()).toBe(false);
+    expect(svc.getStatus()).toBe('connected');
+
+    svc.sendNoteOn(4, 60, 100);
+    expect(mockOutput.send).toHaveBeenCalledTimes(1);
+    expect(Array.from(mockOutput.send.mock.calls[0][0] as Uint8Array)).toEqual([
+      0x93, 60, 100,
+    ]);
   });
 });

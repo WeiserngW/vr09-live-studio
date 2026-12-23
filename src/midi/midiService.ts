@@ -125,7 +125,7 @@ export class MidiService implements MidiOutputSink {
     try {
       this.access = await navigator.requestMIDIAccess({ sysex: true });
       this.access.onstatechange = () => {
-        this.notifyPortListeners();
+        this.handleStateChange();
       };
 
       this.autoSelectVR09Ports();
@@ -144,6 +144,33 @@ export class MidiService implements MidiOutputSink {
       this.setStatus('demo');
       return this.status;
     }
+  }
+
+  private handleStateChange(): void {
+    if (this.selectedInput) {
+      const stillPresent = this.access?.inputs.get(this.selectedInput.id);
+      if (!stillPresent || this.selectedInput.state === 'disconnected') {
+        this.selectedInput.onmidimessage = null;
+        this.selectedInput = null;
+      }
+    }
+
+    if (this.selectedOutput) {
+      const stillPresent = this.access?.outputs.get(this.selectedOutput.id);
+      if (!stillPresent || this.selectedOutput.state === 'disconnected') {
+        this.selectedOutput = null;
+      }
+    }
+
+    if (this.demoMode) {
+      this.setStatus('demo');
+    } else if (this.selectedOutput) {
+      this.setStatus('connected');
+    } else {
+      this.setStatus('disconnected');
+    }
+
+    this.notifyPortListeners();
   }
 
   private autoSelectVR09Ports(): void {
@@ -219,15 +246,24 @@ export class MidiService implements MidiOutputSink {
         const copy = new Uint8Array(event.data);
         this.handleIncoming(copy, event.timeStamp);
       };
+      if (this.demoMode) {
+        this.demoMode = false;
+        this.setStatus(this.selectedOutput ? 'connected' : 'disconnected');
+      }
     }
     this.notifyPortListeners();
   }
 
   selectOutput(id: string | null): void {
     this.selectedOutput = id && this.access ? this.access.outputs.get(id) ?? null : null;
-    if (this.selectedOutput && !this.demoMode) {
+    if (this.selectedOutput) {
+      if (this.demoMode) {
+        this.demoMode = false;
+      }
       this.setStatus('connected');
-    } else if (!this.selectedOutput && !this.demoMode) {
+    } else if (this.demoMode) {
+      this.setStatus('demo');
+    } else {
       this.setStatus('disconnected');
     }
     this.notifyPortListeners();
