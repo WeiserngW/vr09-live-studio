@@ -71,6 +71,19 @@ export function TopBar({
   const [rxPulse, setRxPulse] = useState(false);
   const [panicFlash, setPanicFlash] = useState(false);
   const lastLogIdRef = useRef<string | null>(null);
+  const txTimerRef = useRef<number | null>(null);
+  const rxTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (txTimerRef.current !== null) {
+        window.clearTimeout(txTimerRef.current);
+      }
+      if (rxTimerRef.current !== null) {
+        window.clearTimeout(rxTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const latest = midiLog[midiLog.length - 1];
@@ -79,12 +92,22 @@ export function TopBar({
 
     if (latest.direction === 'tx') {
       setTxPulse(true);
-      const t = window.setTimeout(() => setTxPulse(false), 140);
-      return () => window.clearTimeout(t);
+      if (txTimerRef.current !== null) {
+        window.clearTimeout(txTimerRef.current);
+      }
+      txTimerRef.current = window.setTimeout(() => {
+        txTimerRef.current = null;
+        setTxPulse(false);
+      }, 140);
     } else {
       setRxPulse(true);
-      const t = window.setTimeout(() => setRxPulse(false), 140);
-      return () => window.clearTimeout(t);
+      if (rxTimerRef.current !== null) {
+        window.clearTimeout(rxTimerRef.current);
+      }
+      rxTimerRef.current = window.setTimeout(() => {
+        rxTimerRef.current = null;
+        setRxPulse(false);
+      }, 140);
     }
   }, [midiLog]);
 

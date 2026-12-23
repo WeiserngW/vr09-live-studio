@@ -121,7 +121,7 @@ function SingleDrawbar({ index, spec, value, compact, onChange }: SingleDrawbarP
   const trackHeight = compact ? 'h-32' : 'h-44';
 
   return (
-    <div className="flex flex-col items-center gap-1 select-none min-w-[34px] flex-1">
+    <div className="flex flex-col items-center gap-1 select-none min-w-[44px] flex-1">
       {/* Footage label */}
       <span className="text-[10px] font-semibold text-[var(--vr-muted)] tracking-tight">
         {spec.footage}
@@ -142,7 +142,7 @@ function SingleDrawbar({ index, spec, value, compact, onChange }: SingleDrawbarP
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
         onKeyDown={handleKeyDown}
-        className={`relative w-full min-w-[34px] ${trackHeight} rounded-md border bg-[#0d0e10] touch-none cursor-ns-resize overflow-hidden transition-colors focus-visible:outline-2 focus-visible:outline-[var(--vr-amber)] ${
+        className={`relative w-full min-w-[44px] ${trackHeight} rounded-md border bg-[#0d0e10] touch-none cursor-ns-resize overflow-hidden transition-colors focus-visible:outline-2 focus-visible:outline-[var(--vr-amber)] ${
           dragging
             ? 'border-[var(--vr-amber)]'
             : 'border-[var(--vr-border)] hover:border-zinc-500'
