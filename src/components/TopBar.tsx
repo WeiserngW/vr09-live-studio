@@ -11,6 +11,7 @@ import {
   Search,
   Sliders,
   SlidersHorizontal,
+  Sparkles,
   Terminal,
   Zap,
 } from 'lucide-react';
@@ -30,6 +31,8 @@ export interface TopBarProps {
   onOpenMidiSetup: () => void;
   midiMonitorOpen: boolean;
   onToggleMidiMonitor: () => void;
+  aiAssistantOpen?: boolean;
+  onToggleAiAssistant?: () => void;
 }
 
 const VIEW_TABS: ReadonlyArray<{
@@ -51,6 +54,8 @@ export function TopBar({
   onOpenMidiSetup,
   midiMonitorOpen,
   onToggleMidiMonitor,
+  aiAssistantOpen = false,
+  onToggleAiAssistant,
 }: TopBarProps) {
   const wakeLock = useWakeLock(true);
 
@@ -335,6 +340,24 @@ export function TopBar({
               </span>
             </button>
           </div>
+
+          {/* AI Sound Assistant Drawer Toggle */}
+          {onToggleAiAssistant && (
+            <button
+              type="button"
+              onClick={onToggleAiAssistant}
+              aria-pressed={aiAssistantOpen}
+              aria-label="Toggle AI Sound Assistant"
+              className={`min-h-[48px] min-w-[48px] px-3 rounded-lg border flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                aiAssistantOpen
+                  ? 'border-[var(--vr-amber)] bg-[var(--vr-amber)]/15 text-[var(--vr-amber)]'
+                  : 'border-[var(--vr-border)] bg-[var(--vr-bg)] text-[var(--vr-muted)] hover:text-[var(--vr-text)] hover:border-zinc-500'
+              }`}
+            >
+              <Sparkles className="h-4 w-4 shrink-0 text-[var(--vr-amber)]" aria-hidden="true" />
+              <span className="hidden md:inline">AI</span>
+            </button>
+          )}
 
           {/* MIDI Monitor Drawer Toggle */}
           <button

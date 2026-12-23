@@ -20,7 +20,7 @@ function stripPwaManifestForSingleFile(): Plugin {
 }
 
 export default defineConfig({
-  base: isSingleFile ? './' : '/',
+  base: './',
   plugins: [
     react(),
     tailwindcss(),

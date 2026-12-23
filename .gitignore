@@ -2,4 +2,9 @@ node_modules/
 dist/
 dist-single/
 .superpowers/
+.env
+.env.*
+.netlify/
+.wrangler/
 .DS_Store
+Thumbs.db

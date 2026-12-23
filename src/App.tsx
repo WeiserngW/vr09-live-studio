@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { DeepEditView } from './components/DeepEditView';
 import { MidiMonitorDrawer } from './components/MidiMonitorDrawer';
 import { MidiSetupModal } from './components/MidiSetupModal';
@@ -14,6 +15,7 @@ export function App() {
 
   const [activeView, setActiveView] = useState<StudioView>('quick-play');
   const [midiMonitorOpen, setMidiMonitorOpen] = useState(false);
+  const [aiAssistantOpen, setAiAssistantOpen] = useState(false);
   const [midiSetupOpen, setMidiSetupOpen] = useState(false);
   const [toneFinderTargetLayerId, setToneFinderTargetLayerId] = useState<string | null>(null);
 
@@ -34,6 +36,8 @@ export function App() {
         onOpenMidiSetup={() => setMidiSetupOpen(true)}
         midiMonitorOpen={midiMonitorOpen}
         onToggleMidiMonitor={() => setMidiMonitorOpen((v) => !v)}
+        aiAssistantOpen={aiAssistantOpen}
+        onToggleAiAssistant={() => setAiAssistantOpen((v) => !v)}
       />
 
       <main className="flex-1 pb-8">
@@ -47,6 +51,11 @@ export function App() {
         {activeView === 'deep-edit' && <DeepEditView />}
         {activeView === 'setlist' && <SetlistView />}
       </main>
+
+      <AiAssistantDrawer
+        open={aiAssistantOpen}
+        onClose={() => setAiAssistantOpen(false)}
+      />
 
       <MidiMonitorDrawer
         open={midiMonitorOpen}
