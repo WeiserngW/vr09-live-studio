@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MidiService } from '../../midi/midiService';
 import { MultiLayerRouter } from '../../midi/multiLayerRouter';
 import { TapTempoEngine } from '../../midi/tapTempo';
-import { buildParamDT1, VR09_PARAMS } from '../../midi/rolandSysex';
+import { buildDT1, buildParamDT1, parseRolandSysEx, VR09_PARAMS } from '../../midi/rolandSysex';
 import { getToneById } from '../../midi/vr09Tones';
 import { createStudioStore, type StudioState } from '../useStudioStore';
 import { DEFAULT_PRESETS, type StudioPreset } from '../defaultPresets';
@@ -245,6 +245,66 @@ describe('useStudioStore', () => {
       expect(router.isEnabled()).toBe(false);
       expect(spies.sendCC).not.toHaveBeenCalledWith(3, 7, 99);
     });
+
+    it('clears pending SysEx queue on recallPreset and disables router during base-reg settle window', () => {
+      const { store, midi, router } = makeTestStore();
+      const clearQueueSpy = vi.spyOn(midi, 'clearSysExQueue');
+      const setEnabledSpy = vi.spyOn(router, 'setEnabled');
+
+      const baseRegPreset: StudioPreset = {
+        id: 'test-settle-guard',
+        name: 'Settle Guard ML',
+        type: 'multilayer',
+        registrationBank: 1,
+        registrationSlot: 4,
+        layers: [
+          {
+            id: 'l-guard',
+            name: 'Piano',
+            enabled: true,
+            muted: false,
+            channel: 4,
+            toneId: 'vr09-piano-concert',
+            volume: 100,
+            pan: 64,
+            lowNote: 21,
+            highNote: 108,
+            transpose: 0,
+            velMin: 1,
+            velMax: 127,
+            voiceMode: 'poly',
+            voiceCap: 8,
+            priority: 'high',
+            latch: false,
+            passSustain: true,
+            passSwell: false,
+            passPitchBend: true,
+            passMod: false,
+          },
+        ],
+      };
+      store.getState().savePreset(baseRegPreset);
+
+      // Start with router enabled and a note held
+      router.setEnabled(true);
+      store.getState().triggerVirtualNote(60, 100);
+      expect(store.getState().activeVoiceCount).toBeGreaterThan(0);
+
+      setEnabledSpy.mockClear();
+      clearQueueSpy.mockClear();
+
+      store.getState().recallPreset(baseRegPreset.id);
+
+      // Immediately clears queued SysEx and disables router (releasing held voices) before settle delay
+      expect(clearQueueSpy).toHaveBeenCalledTimes(1);
+      expect(setEnabledSpy).toHaveBeenCalledWith(false);
+      expect(router.isEnabled()).toBe(false);
+      expect(store.getState().activeVoiceCount).toBe(0);
+
+      // After 80ms settle delay, router is re-enabled
+      vi.advanceTimersByTime(80);
+      expect(router.isEnabled()).toBe(true);
+    });
   });
 
   describe('live faders, Master Swell, drawbars, passive RX & panic', () => {
@@ -431,6 +491,91 @@ describe('useStudioStore', () => {
       expect(listener).toHaveBeenCalledTimes(2);
 
       unsub();
+    });
+
+    it('skips clock entries in midiLog so 24 PPQN MIDI Clock does not churn store state', () => {
+      const { store, midi } = makeTestStore();
+      store.getState().clearMidiLog();
+      const listener = vi.fn();
+      const unsub = store.subscribe(listener);
+
+      midi.sendRealtime(0xf8);
+      midi.sendRealtime(0xfa);
+      midi.sendRealtime(0xfc);
+      midi.injectIncomingMessage(new Uint8Array([0xf8]));
+
+      expect(store.getState().midiLog).toHaveLength(0);
+      expect(listener).not.toHaveBeenCalled();
+      unsub();
+    });
+
+    it('filters incoming VA Synth DT1 SysEx by activePart to prevent cross-part state corruption', () => {
+      const { store, midi } = makeTestStore();
+      // Default activePart is 'upper' (0x01)
+      expect(store.getState().synth.activePart).toBe('upper');
+      const initialCutoff = store.getState().synth.partials[0].cutoff;
+
+      // Incoming Lower-part (0x02) Partial 1 Cutoff = 17 MUST be ignored while editing Upper
+      const lowerCutoffPacket = buildDT1('synth', [0x19, 0x02, 0x20, 0x10], [17]);
+      midi.injectIncomingMessage(lowerCutoffPacket);
+      expect(store.getState().synth.partials[0].cutoff).toBe(initialCutoff);
+
+      // Switch to Lower part -> Lower-part packet now applies, Upper-part packet is ignored
+      store.getState().setSynthActivePart('lower');
+      midi.injectIncomingMessage(lowerCutoffPacket);
+      expect(store.getState().synth.partials[0].cutoff).toBe(17);
+
+      const upperCutoffPacket = buildDT1('synth', [0x19, 0x01, 0x20, 0x10], [99]);
+      midi.injectIncomingMessage(upperCutoffPacket);
+      expect(store.getState().synth.partials[0].cutoff).toBe(17);
+    });
+
+    it('transmits DT1 SysEx for setEffectParam(tone/compressor) and setSynthLfo(lfoRate/lfoDepth)', () => {
+      const { store, spies } = makeTestStore();
+      spies.sendSysEx.mockClear();
+
+      store.getState().setEffectParam('tone', 88);
+      store.getState().setEffectParam('compressor', 55);
+      expect(store.getState().effects.tone).toBe(88);
+      expect(store.getState().effects.compressor).toBe(55);
+      expect(spies.sendSysEx).toHaveBeenCalledTimes(2);
+
+      const toneParsed = parseRolandSysEx(spies.sendSysEx.mock.calls[0][0])!;
+      expect(toneParsed.model).toBe('keyboard');
+      expect(toneParsed.address).toEqual([0x10, 0x00, 0x02, 0x07]);
+      expect(toneParsed.data).toEqual([88]);
+
+      const compParsed = parseRolandSysEx(spies.sendSysEx.mock.calls[1][0])!;
+      expect(compParsed.model).toBe('keyboard');
+      expect(compParsed.address).toEqual([0x10, 0x00, 0x02, 0x08]);
+      expect(compParsed.data).toEqual([55]);
+
+      spies.sendSysEx.mockClear();
+      store.getState().setSynthActivePart('lower');
+      store.getState().setSynthLfo({ lfoRate: 72, lfoDepth: 36 });
+      expect(store.getState().synth.lfoRate).toBe(72);
+      expect(store.getState().synth.lfoDepth).toBe(36);
+      expect(spies.sendSysEx).toHaveBeenCalledTimes(2);
+
+      const rateParsed = parseRolandSysEx(spies.sendSysEx.mock.calls[0][0])!;
+      expect(rateParsed.model).toBe('synth');
+      expect(rateParsed.address).toEqual([0x19, 0x02, 0x00, 0x10]);
+      expect(rateParsed.data).toEqual([72]);
+
+      const depthParsed = parseRolandSysEx(spies.sendSysEx.mock.calls[1][0])!;
+      expect(depthParsed.model).toBe('synth');
+      expect(depthParsed.address).toEqual([0x19, 0x02, 0x00, 0x11]);
+      expect(depthParsed.data).toEqual([36]);
+    });
+
+    it('syncs activeVoiceCount when updateSettings changes primaryInputChannel mid-hold', () => {
+      const { store, router } = makeTestStore();
+      router.setEnabled(true);
+      store.getState().triggerVirtualNote(60, 100);
+      expect(store.getState().activeVoiceCount).toBeGreaterThan(0);
+
+      store.getState().updateSettings({ primaryInputChannel: 2 });
+      expect(store.getState().activeVoiceCount).toBe(0);
     });
   });
 

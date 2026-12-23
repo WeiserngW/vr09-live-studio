@@ -159,7 +159,17 @@ export class MultiLayerRouter {
   }
 
   setPrimaryInputChannel(channel: number): void {
-    this.primaryInputChannel = clampChannel(channel);
+    const next = clampChannel(channel);
+    if (next === this.primaryInputChannel) return;
+
+    this.releaseAllTrackedVoices();
+    if (this.sustainDown) {
+      for (const ch of this.getActiveSustainChannels(this.layers)) {
+        this.sink.sendCC(ch, 64, 0);
+      }
+      this.sustainDown = false;
+    }
+    this.primaryInputChannel = next;
   }
 
   isEnabled(): boolean {

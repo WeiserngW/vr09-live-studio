@@ -74,6 +74,7 @@ export function MidiSetupModal({ open, onClose }: MidiSetupModalProps) {
   const importBackupJson = useStudioStore((s) => s.importBackupJson);
 
   const [pressedNotes, setPressedNotes] = useState<Set<number>>(() => new Set());
+  const pressedNotesRef = useRef<Set<number>>(new Set());
   const [testVelocity, setTestVelocity] = useState(100);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteJson, setPasteJson] = useState('');
@@ -82,6 +83,27 @@ export function MidiSetupModal({ open, onClose }: MidiSetupModalProps) {
     text: string;
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open && pressedNotesRef.current.size > 0) {
+      for (const note of pressedNotesRef.current) {
+        releaseVirtualNote(note);
+      }
+      pressedNotesRef.current.clear();
+      setPressedNotes(new Set());
+    }
+  }, [open, releaseVirtualNote]);
+
+  useEffect(() => {
+    return () => {
+      if (pressedNotesRef.current.size > 0) {
+        for (const note of pressedNotesRef.current) {
+          releaseVirtualNote(note);
+        }
+        pressedNotesRef.current.clear();
+      }
+    };
+  }, [releaseVirtualNote]);
 
   useEffect(() => {
     if (!open) return;
@@ -95,22 +117,16 @@ export function MidiSetupModal({ open, onClose }: MidiSetupModalProps) {
   if (!open) return null;
 
   const pressKey = (note: number) => {
-    setPressedNotes((prev) => {
-      if (prev.has(note)) return prev;
-      const next = new Set(prev);
-      next.add(note);
-      return next;
-    });
+    if (pressedNotesRef.current.has(note)) return;
+    pressedNotesRef.current.add(note);
+    setPressedNotes(new Set(pressedNotesRef.current));
     triggerVirtualNote(note, testVelocity);
   };
 
   const releaseKey = (note: number) => {
-    setPressedNotes((prev) => {
-      if (!prev.has(note)) return prev;
-      const next = new Set(prev);
-      next.delete(note);
-      return next;
-    });
+    if (!pressedNotesRef.current.has(note)) return;
+    pressedNotesRef.current.delete(note);
+    setPressedNotes(new Set(pressedNotesRef.current));
     releaseVirtualNote(note);
   };
 
@@ -372,6 +388,7 @@ export function MidiSetupModal({ open, onClose }: MidiSetupModalProps) {
                 <button
                   type="button"
                   onClick={() => {
+                    pressedNotesRef.current.clear();
                     setPressedNotes(new Set());
                     panic();
                   }}

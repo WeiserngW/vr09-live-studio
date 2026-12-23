@@ -203,6 +203,44 @@ describe('MultiLayerRouter', () => {
       expect(sink.sendCC).toHaveBeenCalledWith(4, 64, 0);
       expect(router.getActiveVoiceCount()).toBe(0);
     });
+
+    it('releases tracked voices and sends CC 64 = 0 when setPrimaryInputChannel changes mid-hold', () => {
+      const sink = createMockSink();
+      const router = new MultiLayerRouter(sink, { primaryInputChannel: 4 });
+      const piano = makeLayer({ id: 'piano', channel: 4, passSustain: true });
+      const pad = makeLayer({ id: 'pad', channel: 5, passSustain: true });
+      router.setLayers([piano, pad]);
+
+      // Hold sustain pedal and play C4 on ch 4
+      router.handleIncomingMidi(ccBytes(4, 64, 127));
+      router.handleIncomingMidi(noteOnBytes(4, 60, 100));
+      expect(router.getActiveVoiceCount()).toBe(2);
+
+      // Re-setting the same channel is a no-op
+      (sink.sendNoteOff as ReturnType<typeof vi.fn>).mockClear();
+      (sink.sendCC as ReturnType<typeof vi.fn>).mockClear();
+      router.setPrimaryInputChannel(4);
+      expect(sink.sendNoteOff).not.toHaveBeenCalled();
+      expect(sink.sendCC).not.toHaveBeenCalled();
+      expect(router.getActiveVoiceCount()).toBe(2);
+
+      // Changing primary input channel mid-hold releases all voices and clears sustain on active channels
+      router.setPrimaryInputChannel(1);
+      expect(sink.sendNoteOff).toHaveBeenCalledWith(4, 60, 0);
+      expect(sink.sendNoteOff).toHaveBeenCalledWith(5, 60, 0);
+      expect(sink.sendCC).toHaveBeenCalledWith(4, 64, 0);
+      expect(sink.sendCC).toHaveBeenCalledWith(5, 64, 0);
+      expect(router.getActiveVoiceCount()).toBe(0);
+
+      // Old channel 4 is now ignored; new channel 1 routes cleanly
+      (sink.sendNoteOn as ReturnType<typeof vi.fn>).mockClear();
+      router.handleIncomingMidi(noteOnBytes(4, 64, 90));
+      expect(sink.sendNoteOn).not.toHaveBeenCalled();
+
+      router.handleIncomingMidi(noteOnBytes(1, 64, 90));
+      expect(sink.sendNoteOn).toHaveBeenCalledTimes(2);
+      expect(router.getActiveVoiceCount()).toBe(2);
+    });
   });
 
   describe('3. Same-Note Retrigger Dedup under Sustain (CC 64 = 127)', () => {

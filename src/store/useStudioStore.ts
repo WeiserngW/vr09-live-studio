@@ -11,6 +11,7 @@ import type {
 import { MidiService, midiService } from '../midi/midiService';
 import { MAX_ROUTER_LAYERS, MultiLayerRouter } from '../midi/multiLayerRouter';
 import {
+  buildDT1,
   buildParamDT1,
   buildRQ1,
   parseRolandSysEx,
@@ -248,9 +249,11 @@ const ORGAN_PARAM_MAP: Record<OrganParamKey, SysExParamDef> = {
   rotaryType: VR09_PARAMS.organ.rotaryType,
 };
 
-const EFFECT_PARAM_MAP: Partial<Record<EffectParamKey, SysExParamDef>> = {
+const EFFECT_PARAM_MAP: Record<EffectParamKey, SysExParamDef> = {
   overdriveLevel: VR09_PARAMS.effects.overdriveLevel,
   overdriveType: VR09_PARAMS.effects.overdriveType,
+  tone: VR09_PARAMS.effects.tone,
+  compressor: VR09_PARAMS.effects.compressor,
   mfxSwitch: VR09_PARAMS.effects.mfxSwitch,
   mfxType: VR09_PARAMS.effects.mfxType,
   mfxDepth: VR09_PARAMS.effects.mfxDepth,
@@ -415,6 +418,7 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
           clearTimeout(settleTimer);
           settleTimer = null;
         }
+        midi.clearSysExQueue();
 
         const { settings } = get();
         const controlCh = clamp(settings.controlChannel, 1, 16);
@@ -504,6 +508,8 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
           preset.registrationBank !== undefined &&
           preset.registrationSlot !== undefined
         ) {
+          router.setEnabled(false);
+          syncVoiceMetrics();
           const baseProgram = registrationProgram(
             preset.registrationBank,
             preset.registrationSlot,
@@ -849,20 +855,43 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
         }
       },
 
-      setSynthLfo: (patch) =>
+      setSynthLfo: (patch) => {
+        const { synth, settings } = get();
+        const nextRate =
+          patch.lfoRate !== undefined ? clamp(patch.lfoRate, 0, 127) : synth.lfoRate;
+        const nextDepth =
+          patch.lfoDepth !== undefined ? clamp(patch.lfoDepth, 0, 127) : synth.lfoDepth;
+
         set((state) => ({
           synth: {
             ...state.synth,
-            lfoRate:
-              patch.lfoRate !== undefined
-                ? clamp(patch.lfoRate, 0, 127)
-                : state.synth.lfoRate,
-            lfoDepth:
-              patch.lfoDepth !== undefined
-                ? clamp(patch.lfoDepth, 0, 127)
-                : state.synth.lfoDepth,
+            lfoRate: nextRate,
+            lfoDepth: nextDepth,
           },
-        })),
+        }));
+
+        const partOffset = synth.activePart === 'lower' ? 1 : 0;
+        if (patch.lfoRate !== undefined) {
+          const def = VR09_PARAMS.synth.lfoRate;
+          const addr: [number, number, number, number] = [
+            def.address[0],
+            def.address[1] + partOffset,
+            def.address[2],
+            def.address[3],
+          ];
+          midi.sendSysEx(buildDT1(def.model, addr, [nextRate], settings.deviceId));
+        }
+        if (patch.lfoDepth !== undefined) {
+          const def = VR09_PARAMS.synth.lfoDepth;
+          const addr: [number, number, number, number] = [
+            def.address[0],
+            def.address[1] + partOffset,
+            def.address[2],
+            def.address[3],
+          ];
+          midi.sendSysEx(buildDT1(def.model, addr, [nextDepth], settings.deviceId));
+        }
+      },
 
       // --- Effects Deep Edit ---
       setEffectParam: (key, value) => {
@@ -886,9 +915,9 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
         midi.sendSysEx(
           buildRQ1('keyboard', [0x10, 0x00, 0x01, 0x00], [0x00, 0x00, 0x00, 0x03], deviceId),
         );
-        // Effects block (0x10 0x00 0x02 0x00, size 0x07)
+        // Effects block (0x10 0x00 0x02 0x00, size 0x09)
         midi.sendSysEx(
-          buildRQ1('keyboard', [0x10, 0x00, 0x02, 0x00], [0x00, 0x00, 0x00, 0x07], deviceId),
+          buildRQ1('keyboard', [0x10, 0x00, 0x02, 0x00], [0x00, 0x00, 0x00, 0x09], deviceId),
         );
       },
 
@@ -1008,13 +1037,19 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
 
       updateSettings: (patch) => {
         const next: StudioSettings = { ...get().settings, ...patch };
+        let shouldSyncVoices = false;
         if (patch.primaryInputChannel !== undefined) {
           router.setPrimaryInputChannel(next.primaryInputChannel);
+          shouldSyncVoices = true;
         }
         if (patch.softCeiling !== undefined) {
           router.setSoftCeiling(next.softCeiling);
+          shouldSyncVoices = true;
         }
         set({ settings: next });
+        if (shouldSyncVoices) {
+          syncVoiceMetrics();
+        }
       },
 
       // --- JSON Backup ---
@@ -1175,6 +1210,7 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
   });
 
   midi.onLog((entry) => {
+    if (entry.type === 'clock') return;
     store.setState((state) => {
       const next = [...state.midiLog, entry];
       if (next.length > MAX_MIDI_LOG_ENTRIES) {
@@ -1241,9 +1277,27 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
 
       const [a0, a1, a2, a3] = parsed.address;
 
-      // VA Synth 3-Partial DT1 sync: Model 0x00 0x00 0x71, Address 19 01/02 20..22 xx
+      // VA Synth 3-Partial & Common LFO DT1 sync: Model 0x00 0x00 0x71, Address 19 01/02 (00|20..22) xx
       if (parsed.model === 'synth') {
         if (a0 !== 0x19 || (a1 !== 0x01 && a1 !== 0x02)) return;
+        const expectedPartByte = store.getState().synth.activePart === 'upper' ? 0x01 : 0x02;
+        if (a1 !== expectedPartByte) return;
+
+        if (a2 === 0x00) {
+          store.setState((state) => {
+            let lfoRate = state.synth.lfoRate;
+            let lfoDepth = state.synth.lfoDepth;
+            for (let i = 0; i < parsed.data.length; i++) {
+              const offset = a3 + i;
+              const val = parsed.data[i];
+              if (offset === 0x10) lfoRate = clamp(val, 0, 127);
+              else if (offset === 0x11) lfoDepth = clamp(val, 0, 127);
+            }
+            return { synth: { ...state.synth, lfoRate, lfoDepth } };
+          });
+          return;
+        }
+
         const partialIdx = a2 - 0x20;
         if (partialIdx < 0 || partialIdx > 2) return;
 
@@ -1345,6 +1399,8 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
             else if (offset === 0x04) effects.mfxDepth = clamp(val, 0, 127);
             else if (offset === 0x05) effects.delayLevel = clamp(val, 0, 127);
             else if (offset === 0x06) effects.reverbLevel = clamp(val, 0, 127);
+            else if (offset === 0x07) effects.tone = clamp(val, 0, 127);
+            else if (offset === 0x08) effects.compressor = clamp(val, 0, 127);
           }
           return { effects };
         });
