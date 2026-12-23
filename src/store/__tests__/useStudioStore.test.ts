@@ -337,6 +337,101 @@ describe('useStudioStore', () => {
       expect(spies.routerPanic).toHaveBeenCalledTimes(1);
       expect(spies.sendPanic).toHaveBeenCalledTimes(1);
     });
+
+    it('exposes setLocalControl(on) to directly toggle CC 122 on controlChannel', () => {
+      const { store, spies } = makeTestStore();
+      store.getState().setLocalControl(true);
+      expect(store.getState().localControlOn).toBe(true);
+      expect(spies.sendLocalControl).toHaveBeenCalledWith(16, true);
+
+      store.getState().setLocalControl(false);
+      expect(store.getState().localControlOn).toBe(false);
+      expect(spies.sendLocalControl).toHaveBeenCalledWith(16, false);
+    });
+  });
+
+  describe('passive RX sync, MIDI clock realtime bypass & no-op guard', () => {
+    it('passively syncs incoming CC 11 on primaryInputChannel to masterSwell without re-sending', () => {
+      const { store, midi, router, spies } = makeTestStore();
+      router.setEnabled(false); // isolate passive store sync from router CC routing
+      spies.sendCC.mockClear();
+
+      // CC 11 = 63 on Ch 4 (0xB3)
+      midi.injectIncomingMessage(new Uint8Array([0xb3, 11, 63]));
+
+      expect(store.getState().masterSwell).toBe(63);
+      expect(spies.sendCC).not.toHaveBeenCalled();
+    });
+
+    it('passively syncs incoming CC 7 and CC 10 on active layer channel without re-sending', () => {
+      const { store, midi, spies } = makeTestStore();
+      const ml = store
+        .getState()
+        .presets.find((p) => p.type === 'multilayer' && p.registrationBank === undefined)!;
+      store.getState().recallPreset(ml.id);
+      spies.sendCC.mockClear();
+
+      const target = store.getState().layers[0];
+      const status = 0xb0 | (target.channel - 1);
+
+      midi.injectIncomingMessage(new Uint8Array([status, 7, 55]));
+      midi.injectIncomingMessage(new Uint8Array([status, 10, 90]));
+
+      const updated = store.getState().layers.find((l) => l.id === target.id)!;
+      expect(updated.volume).toBe(55);
+      expect(updated.pan).toBe(90);
+      expect(spies.sendCC).not.toHaveBeenCalled();
+    });
+
+    it('passively syncs incoming VA Synth DT1 SysEx to synth.partials without re-sending', () => {
+      const { store, midi, spies } = makeTestStore();
+      spies.sendSysEx.mockClear();
+
+      // Partial 2 (index 1) Cutoff = 42
+      const cutoffPacket = buildParamDT1(VR09_PARAMS.synth.partials[1].cutoff, 42);
+      midi.injectIncomingMessage(cutoffPacket);
+
+      expect(store.getState().synth.partials[1].cutoff).toBe(42);
+      expect(spies.sendSysEx).not.toHaveBeenCalled();
+    });
+
+    it('sends MIDI Clock 0xF8 via sendRealtime bypassing the paced SysEx queue', () => {
+      const { store, midi, spies } = makeTestStore();
+      const sendRealtimeSpy = vi.spyOn(midi, 'sendRealtime');
+      spies.sendSysEx.mockClear();
+
+      store.getState().setBpm(120);
+      store.getState().toggleMidiClock();
+      expect(store.getState().midiClockRunning).toBe(true);
+
+      // Advance 60ms (~2-3 clock ticks at 120 BPM = 20.83ms/tick)
+      vi.advanceTimersByTime(60);
+
+      expect(sendRealtimeSpy).toHaveBeenCalledWith(0xf8);
+      expect(spies.sendSysEx).not.toHaveBeenCalled();
+
+      store.getState().toggleMidiClock();
+      expect(store.getState().midiClockRunning).toBe(false);
+    });
+
+    it('does not trigger spurious store updates on 0xFE Active Sensing when voice counts are unchanged', () => {
+      const { store, midi } = makeTestStore();
+      const listener = vi.fn();
+      const unsub = store.subscribe(listener);
+
+      // Inject Active Sensing (0xFE) messages — should not trigger voice-count setState
+      // Note: midiLog listener still logs if enabled; check voice-count stability by disabling log or checking calls
+      // Actually, let's verify activeVoiceCount and layerVoiceCounts references remain identical
+      const prevLayerCountsRef = store.getState().layerVoiceCounts;
+      midi.injectIncomingMessage(new Uint8Array([0xfe]));
+      midi.injectIncomingMessage(new Uint8Array([0xfe]));
+
+      expect(store.getState().layerVoiceCounts).toBe(prevLayerCountsRef);
+      // Only midiLog updates happen (1 per message), NOT an extra setState per message for voice counts
+      expect(listener).toHaveBeenCalledTimes(2);
+
+      unsub();
+    });
   });
 
   describe('setlist navigation', () => {

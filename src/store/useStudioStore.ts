@@ -57,6 +57,20 @@ function cloneLayers(layers: readonly LayerConfig[]): LayerConfig[] {
   return layers.map((l) => ({ ...l }));
 }
 
+function shallowEqualRecord(
+  a: Record<string, number>,
+  b: Record<string, number>,
+): boolean {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (let i = 0; i < keysA.length; i++) {
+    const k = keysA[i];
+    if (a[k] !== b[k]) return false;
+  }
+  return true;
+}
+
 function createSafeStorage(): StateStorage {
   const memory = new Map<string, string>();
   const hasLocalStorage = (): boolean => {
@@ -155,6 +169,7 @@ export interface StudioState {
   deletePreset: (presetId: string) => void;
 
   // Layer & live control actions
+  setLocalControl: (on: boolean) => void;
   setLayerVolume: (layerId: string, volume: number) => void;
   setLayerPan: (layerId: string, pan: number) => void;
   toggleLayerMute: (layerId: string) => void;
@@ -558,6 +573,12 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
       },
 
       // --- Layer & Live Controls ---
+      setLocalControl: (on) => {
+        const controlCh = clamp(get().settings.controlChannel, 1, 16);
+        midi.sendLocalControl(controlCh, on);
+        set({ localControlOn: on });
+      },
+
       setLayerVolume: (layerId, volume) => {
         const clamped = clamp(volume, 0, 127);
         let targetChannel: number | null = null;
@@ -888,7 +909,7 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
           set({ midiClockRunning: false });
         } else {
           tapTempo.startClock((byte) => {
-            midi.sendSysEx(new Uint8Array([byte]));
+            midi.sendRealtime(byte);
           });
           set({ midiClockRunning: true });
         }
@@ -1085,13 +1106,54 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
             activePresetId: state.activePresetId,
             activeSetlistIndex: state.activeSetlistIndex,
           }),
+          merge: (persistedState, currentState) => {
+            const p = (persistedState ?? {}) as Partial<StudioState>;
+            const mergedSettings: StudioSettings = {
+              ...DEFAULT_SETTINGS,
+              ...(p.settings ?? {}),
+            };
+            const mergedPresets = p.presets ?? currentState.presets;
+            const activePresetId =
+              p.activePresetId !== undefined
+                ? p.activePresetId
+                : currentState.activePresetId;
+            const active = mergedPresets.find((preset) => preset.id === activePresetId);
+
+            if (active) {
+              const isMultilayer = active.type === 'multilayer';
+              const nextLayers =
+                isMultilayer && active.layers
+                  ? cloneLayers(active.layers)
+                  : currentState.layers;
+              return {
+                ...currentState,
+                ...p,
+                settings: mergedSettings,
+                presets: mergedPresets,
+                activePresetId,
+                activeMode: active.type,
+                localControlOn: !isMultilayer,
+                layers: nextLayers,
+              };
+            }
+
+            return {
+              ...currentState,
+              ...p,
+              settings: mergedSettings,
+            };
+          },
           onRehydrateStorage: () => (state) => {
             if (!state) return;
             router.setPrimaryInputChannel(state.settings.primaryInputChannel);
             router.setSoftCeiling(state.settings.softCeiling);
             const active = state.presets.find((p) => p.id === state.activePresetId);
-            if (active && active.type === 'multilayer' && active.layers) {
-              router.setLayers(cloneLayers(active.layers));
+            if (active) {
+              const isMultilayer = active.type === 'multilayer';
+              router.setEnabled(isMultilayer);
+              if (isMultilayer && active.layers) {
+                router.setLayers(cloneLayers(active.layers));
+              }
             }
           },
         }),
@@ -1122,20 +1184,100 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
     });
   });
 
-  // Passive RX handler: route notes/CCs to MultiLayerRouter + sync incoming Roland DT1 SysEx
+  // Passive RX handler: route notes/CCs to MultiLayerRouter + sync incoming CCs & Roland DT1 SysEx
   midi.onMessage((data) => {
     router.handleIncomingMidi(data);
-    store.setState({
-      activeVoiceCount: router.getActiveVoiceCount(),
-      layerVoiceCounts: router.getLayerVoiceCounts(),
-    });
 
-    if (data.length > 0 && data[0] === 0xf0) {
+    // Only update voice counts when they actually changed (avoids re-renders on 0xFE Active Sensing / CC sweeps)
+    const nextVoiceCount = router.getActiveVoiceCount();
+    const nextLayerVoiceCounts = router.getLayerVoiceCounts();
+    const current = store.getState();
+    if (
+      nextVoiceCount !== current.activeVoiceCount ||
+      !shallowEqualRecord(nextLayerVoiceCounts, current.layerVoiceCounts)
+    ) {
+      store.setState({
+        activeVoiceCount: nextVoiceCount,
+        layerVoiceCounts: nextLayerVoiceCounts,
+      });
+    }
+
+    if (data.length === 0) return;
+
+    // Passive CC sync: CC 11 on primaryInputChannel -> masterSwell; CC 7 / CC 10 on active layer channels -> layer volume/pan
+    const status = data[0];
+    if ((status & 0xf0) === 0xb0 && data.length >= 3) {
+      const ch = (status & 0x0f) + 1;
+      const cc = data[1] & 0x7f;
+      const val = data[2] & 0x7f;
+      const state = store.getState();
+
+      if (cc === 11 && ch === state.settings.primaryInputChannel) {
+        if (state.masterSwell !== val) {
+          store.setState({ masterSwell: val });
+        }
+      } else if (cc === 7 || cc === 10) {
+        const field = cc === 7 ? 'volume' : 'pan';
+        let changed = false;
+        const nextLayers = state.layers.map((layer) => {
+          if (layer.channel === ch && layer[field] !== val) {
+            changed = true;
+            return { ...layer, [field]: val };
+          }
+          return layer;
+        });
+        if (changed) {
+          store.setState({ layers: nextLayers });
+          router.setLayers(nextLayers);
+        }
+      }
+      return;
+    }
+
+    if (status === 0xf0) {
       const parsed = parseRolandSysEx(data);
       if (!parsed || !parsed.validChecksum || parsed.command !== 'DT1') return;
-      if (parsed.model !== 'keyboard' || parsed.address.length !== 4) return;
+      if (parsed.address.length !== 4) return;
 
       const [a0, a1, a2, a3] = parsed.address;
+
+      // VA Synth 3-Partial DT1 sync: Model 0x00 0x00 0x71, Address 19 01/02 20..22 xx
+      if (parsed.model === 'synth') {
+        if (a0 !== 0x19 || (a1 !== 0x01 && a1 !== 0x02)) return;
+        const partialIdx = a2 - 0x20;
+        if (partialIdx < 0 || partialIdx > 2) return;
+
+        store.setState((state) => {
+          const nextPartials = [
+            { ...state.synth.partials[0] },
+            { ...state.synth.partials[1] },
+            { ...state.synth.partials[2] },
+          ] as [SynthPartialState, SynthPartialState, SynthPartialState];
+
+          const target = nextPartials[partialIdx];
+          for (let i = 0; i < parsed.data.length; i++) {
+            const offset = a3 + i;
+            const val = parsed.data[i];
+            if (offset === 0x00) target.wave = clamp(val, 0, 6);
+            else if (offset === 0x01) target.waveVariation = clamp(val, 0, 2);
+            else if (offset === 0x02) target.pitchCoarse = clamp(val, 0, 127);
+            else if (offset === 0x03) target.pitchFine = clamp(val, 0, 127);
+            else if (offset === 0x10) target.cutoff = clamp(val, 0, 127);
+            else if (offset === 0x11) target.resonance = clamp(val, 0, 127);
+            else if (offset === 0x12) target.filterEnvDepth = clamp(val, 0, 127);
+            else if (offset === 0x20) target.attack = clamp(val, 0, 127);
+            else if (offset === 0x21) target.decay = clamp(val, 0, 127);
+            else if (offset === 0x22) target.sustain = clamp(val, 0, 127);
+            else if (offset === 0x23) target.release = clamp(val, 0, 127);
+            else if (offset === 0x24) target.level = clamp(val, 0, 127);
+            else if (offset === 0x25) target.partialSwitch = val > 0;
+          }
+          return { synth: { ...state.synth, partials: nextPartials } };
+        });
+        return;
+      }
+
+      if (parsed.model !== 'keyboard') return;
       if (a0 !== 0x10 || a1 !== 0x00) return;
 
       // Organ & Drawbar block: 10 00 00 xx

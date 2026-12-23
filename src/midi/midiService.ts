@@ -370,6 +370,14 @@ export class MidiService implements MidiOutputSink {
   }
 
   /**
+   * Sends a single-byte MIDI System Realtime message (e.g., 0xF8 Clock, 0xFA Start, 0xFC Stop)
+   * immediately, bypassing the paced SysEx queue.
+   */
+  sendRealtime(byte: number): void {
+    this.sendRaw(new Uint8Array([byte & 0xff]));
+  }
+
+  /**
    * Sends MIDI Local Control On (127) or Off (0) via CC 122 on the given channel.
    */
   sendLocalControl(channel: number, on: boolean): void {
