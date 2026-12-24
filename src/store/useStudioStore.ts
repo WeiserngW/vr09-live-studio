@@ -18,6 +18,7 @@ import {
   VR09_PARAMS,
 } from '../midi/rolandSysex';
 import { DEFAULT_BPM, TapTempoEngine } from '../midi/tapTempo';
+import { VR09_TONES } from '../midi/vr09Tones';
 import { getToneById } from '../midi/vr09Tones';
 import {
   DEFAULT_EFFECTS_STATE,
@@ -207,6 +208,10 @@ export interface StudioState {
   toggleMidiClock: () => void;
   triggerVirtualNote: (note: number, velocity: number) => void;
   releaseVirtualNote: (note: number) => void;
+  triggerChannelNote: (channel: number, note: number, velocity: number) => void;
+  releaseChannelNote: (channel: number, note: number) => void;
+  sendChannelTone: (channel: number, toneId: string) => void;
+  sendChannelVolume: (channel: number, volume: number) => void;
   panic: () => void;
 
   // Setlist actions
@@ -952,6 +957,25 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
       releaseVirtualNote: (note) => {
         router.releaseVirtualNote(note);
         syncVoiceMetrics();
+      },
+
+      triggerChannelNote: (channel, note, velocity) => {
+        midi.sendNoteOn(channel, note, velocity);
+      },
+
+      releaseChannelNote: (channel, note) => {
+        midi.sendNoteOff(channel, note, 0);
+      },
+
+      sendChannelTone: (channel, toneId) => {
+        const tone = VR09_TONES.find((t) => t.id === toneId);
+        if (tone) {
+          midi.sendProgramChange(channel, tone.bankMsb, tone.bankLsb, tone.program);
+        }
+      },
+
+      sendChannelVolume: (channel, volume) => {
+        midi.sendCC(channel, 7, Math.max(0, Math.min(127, Math.round(volume))));
       },
 
       panic: () => {
