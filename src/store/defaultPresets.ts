@@ -1,6 +1,10 @@
-import type { LayerConfig } from '../midi/types';
+import type { LayerConfig, ToneDefinition } from '../midi/types';
 import { DEFAULT_DEVICE_ID } from '../midi/rolandSysex';
-import { DEFAULT_PRIMARY_INPUT_CHANNEL, DEFAULT_SOFT_CEILING } from '../midi/multiLayerRouter';
+import {
+  DEFAULT_PRIMARY_INPUT_CHANNEL,
+  DEFAULT_SOFT_CEILING,
+  type ExpressionCurve,
+} from '../midi/multiLayerRouter';
 
 export type PresetType = 'registration' | 'multilayer';
 
@@ -123,6 +127,14 @@ export interface StudioSettings {
   stageContrast: boolean;
   /** Settle delay in ms after sending an optional base Registration (default: 80) */
   registrationSettleMs: number;
+  /** Keep Global Transpose locked across preset/setlist switches (default: true) */
+  transposeLocked: boolean;
+  /** Expression Pedal (CC 11) response curve remapper */
+  expressionCurve: ExpressionCurve;
+  /** Minimum output CC 11 floor (0–127) */
+  expressionMin: number;
+  /** Maximum output CC 11 ceiling (0–127) */
+  expressionMax: number;
 }
 
 export interface StudioBackupV1 {
@@ -131,6 +143,7 @@ export interface StudioBackupV1 {
   presets: StudioPreset[];
   setlist: SetlistItem[];
   favoriteToneIds: string[];
+  customTones?: ToneDefinition[];
   settings: StudioSettings;
 }
 
@@ -143,6 +156,10 @@ export const DEFAULT_SETTINGS: StudioSettings = {
   unlockAllTones: false,
   stageContrast: false,
   registrationSettleMs: 80,
+  transposeLocked: true,
+  expressionCurve: 'vr09-fix',
+  expressionMin: 0,
+  expressionMax: 127,
 };
 
 export const DEFAULT_ORGAN_STATE: OrganState = {

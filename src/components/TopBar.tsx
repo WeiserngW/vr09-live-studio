@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   Layers,
   ListMusic,
+  Lock,
   Minus,
   Plus,
   Radio,
@@ -14,6 +15,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Terminal,
+  Unlock,
 } from 'lucide-react';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { useStudioStore } from '../store/useStudioStore';
@@ -66,6 +68,8 @@ export function TopBar({
   const localControlOn = useStudioStore((s) => s.localControlOn);
   const globalTranspose = useStudioStore((s) => s.globalTranspose);
   const setGlobalTranspose = useStudioStore((s) => s.setGlobalTranspose);
+  const transposeLocked = useStudioStore((s) => s.settings.transposeLocked);
+  const updateSettings = useStudioStore((s) => s.updateSettings);
   const bpm = useStudioStore((s) => s.bpm);
   const midiClockRunning = useStudioStore((s) => s.midiClockRunning);
   const tapTempo = useStudioStore((s) => s.tapTempo);
@@ -295,6 +299,29 @@ export function TopBar({
               className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--vr-text)] hover:bg-white/10 active:bg-white/15 cursor-pointer"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => updateSettings({ transposeLocked: !transposeLocked })}
+              aria-pressed={transposeLocked}
+              title={
+                transposeLocked
+                  ? 'Transpose LOCKED across preset switches (click to auto-reset on preset change)'
+                  : 'Transpose AUTO-RESETS to 0 on preset switch (click to lock across presets)'
+              }
+              aria-label={transposeLocked ? 'Transpose locked across presets' : 'Transpose resets on preset switch'}
+              className={`min-h-[44px] min-w-[40px] border-l flex items-center justify-center transition-colors cursor-pointer ${
+                transposeLocked
+                  ? 'border-[var(--vr-border)] bg-[var(--vr-amber)]/15 text-[var(--vr-amber)]'
+                  : 'border-[var(--vr-border)] text-[var(--vr-muted)] hover:text-white'
+              }`}
+            >
+              {transposeLocked ? (
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
             </button>
           </div>
 

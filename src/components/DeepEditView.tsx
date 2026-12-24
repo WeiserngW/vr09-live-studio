@@ -56,6 +56,7 @@ const MFX_TYPES = [
 export function DeepEditView() {
   const organ = useStudioStore((s) => s.organ);
   const setOrganParam = useStudioStore((s) => s.setOrganParam);
+  const applyOrganRecipe = useStudioStore((s) => s.applyOrganRecipe);
 
   const synth = useStudioStore((s) => s.synth);
   const setSynthActivePart = useStudioStore((s) => s.setSynthActivePart);
@@ -167,6 +168,41 @@ export function DeepEditView() {
       {/* TAB 1: ORGAN */}
       {activeTab === 'organ' && (
         <div className="space-y-4">
+          {/* 1-Tap Community Organ Recipes (Headroom + Twin Rotary Polish) */}
+          <section className="rounded-xl border border-[var(--vr-amber)]/40 bg-[var(--vr-panel)] p-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-[var(--vr-amber)]">
+                Community Organ Recipes (1-Tap)
+              </h3>
+              <p className="text-[11px] text-[var(--vr-muted)]">
+                Tames VR-09 preamp harshness (Level 88–92) + Twin Rotary &amp; Leakage balance.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => applyOrganRecipe('pro-polish')}
+                className="min-h-[44px] px-3.5 rounded-lg border border-[var(--vr-amber)] bg-[var(--vr-amber)]/15 hover:bg-[var(--vr-amber)]/25 text-[var(--vr-amber)] text-xs font-extrabold cursor-pointer"
+              >
+                Pro Organ Polish (Lvl 90 + Twin)
+              </button>
+              <button
+                type="button"
+                onClick={() => applyOrganRecipe('jimmy-jazz')}
+                className="min-h-[44px] px-3.5 rounded-lg border border-[var(--vr-border)] bg-[var(--vr-bg)] hover:border-zinc-500 text-white text-xs font-bold cursor-pointer"
+              >
+                Jimmy Jazz B3 (888 + V3)
+              </button>
+              <button
+                type="button"
+                onClick={() => applyOrganRecipe('jon-lord')}
+                className="min-h-[44px] px-3.5 rounded-lg border border-[var(--vr-red)]/60 bg-[var(--vr-red)]/15 hover:bg-[var(--vr-red)]/25 text-white text-xs font-bold cursor-pointer"
+              >
+                Jon Lord Rock (OD + Fast Twin)
+              </button>
+            </div>
+          </section>
+
           {/* Full-Height Drawbar Bank */}
           <DrawbarBank compact={false} showPresets />
 

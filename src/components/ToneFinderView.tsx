@@ -1,5 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Lock, Search, Star, Unlock, Volume2, X } from 'lucide-react';
+import {
+  Compass,
+  Lock,
+  Minus,
+  Plus,
+  Save,
+  Search,
+  Star,
+  Trash2,
+  Unlock,
+  Volume2,
+  X,
+} from 'lucide-react';
 import { midiService } from '../midi/midiService';
 import type { ToneCategory, ToneDefinition } from '../midi/types';
 import {
@@ -30,8 +42,18 @@ export function ToneFinderView({ initialTargetLayerId = null }: ToneFinderViewPr
   const updateLayer = useStudioStore((s) => s.updateLayer);
   const favoriteToneIds = useStudioStore((s) => s.favoriteToneIds);
   const toggleFavoriteTone = useStudioStore((s) => s.toggleFavoriteTone);
+  const customTones = useStudioStore((s) => s.customTones);
+  const addCustomTone = useStudioStore((s) => s.addCustomTone);
+  const removeCustomTone = useStudioStore((s) => s.removeCustomTone);
+  const sendRawBankPc = useStudioStore((s) => s.sendRawBankPc);
   const unlockAllTones = useStudioStore((s) => s.settings.unlockAllTones);
   const updateSettings = useStudioStore((s) => s.updateSettings);
+
+  const [explorerOpen, setExplorerOpen] = useState(false);
+  const [expMsb, setExpMsb] = useState(121);
+  const [expLsb, setExpLsb] = useState(1);
+  const [expProg, setExpProg] = useState(0);
+  const [customName, setCustomName] = useState('');
 
   const [targetId, setTargetId] = useState<string>(() => {
     if (initialTargetLayerId) return initialTargetLayerId;
@@ -80,11 +102,45 @@ export function ToneFinderView({ initialTargetLayerId = null }: ToneFinderViewPr
       category: category === 'Favorites' ? 'All' : category,
       query,
     });
+    const q = query.trim().toLowerCase();
+    const matchingCustom = customTones.filter((t) => {
+      if (category !== 'All' && category !== 'Favorites' && t.category !== category) return false;
+      if (q && !t.name.toLowerCase().includes(q) && !t.category.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+    const combined = [...matchingCustom, ...base];
     if (category === 'Favorites') {
-      return base.filter((t) => favoriteSet.has(t.id));
+      return combined.filter((t) => favoriteSet.has(t.id));
     }
-    return base;
-  }, [category, favoriteSet, query, targetChannel, unlockAllTones]);
+    return combined;
+  }, [category, customTones, favoriteSet, query, targetChannel, unlockAllTones]);
+
+  const auditionHiddenTone = (msb: number, lsb: number, prog: number) => {
+    const m = Math.max(0, Math.min(127, msb));
+    const l = Math.max(0, Math.min(127, lsb));
+    const p = Math.max(0, Math.min(127, prog));
+    setExpMsb(m);
+    setExpLsb(l);
+    setExpProg(p);
+    sendRawBankPc(targetChannel, m, l, p);
+  };
+
+  const handleSaveHiddenTone = () => {
+    const trimmed = customName.trim() || `Hidden ${expMsb}/${expLsb}/${expProg}`;
+    const saved = addCustomTone({
+      name: trimmed,
+      category: 'GM2',
+      engine: expMsb === 120 ? 'drum' : expMsb === 85 ? 'panel' : 'gm2',
+      bankMsb: expMsb,
+      bankLsb: expLsb,
+      program: expProg,
+      tags: ['hidden', 'custom'],
+    });
+    setCustomName('');
+    handleSelectTone(saved);
+  };
 
   const handleSelectTone = (tone: ToneDefinition) => {
     if (selectedLayer) {
@@ -112,27 +168,156 @@ export function ToneFinderView({ initialTargetLayerId = null }: ToneFinderViewPr
             </span>
           </div>
 
-          {/* Unlock All Compatibility Toggle */}
-          <button
-            type="button"
-            onClick={() => updateSettings({ unlockAllTones: !unlockAllTones })}
-            aria-pressed={unlockAllTones}
-            className={`min-h-[44px] px-3.5 rounded-lg border text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer ${
-              unlockAllTones
-                ? 'border-[var(--vr-amber)] bg-[var(--vr-amber)]/20 text-[var(--vr-amber)]'
-                : 'border-[var(--vr-border)] bg-[var(--vr-bg)] text-[var(--vr-muted)] hover:text-white'
-            }`}
-          >
-            {unlockAllTones ? (
-              <Unlock className="h-4 w-4 shrink-0" aria-hidden="true" />
-            ) : (
-              <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
-            )}
-            <span>
-              {unlockAllTones ? 'Unlock All: ON (All Engines)' : `Filtered: ${engineLabel}`}
-            </span>
-          </button>
+          {/* Unlock All + Hidden Bank Explorer Toggles */}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setExplorerOpen((v) => !v)}
+              aria-pressed={explorerOpen}
+              className={`min-h-[44px] px-3.5 rounded-lg border text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer ${
+                explorerOpen
+                  ? 'border-[var(--vr-red)] bg-[var(--vr-red)]/18 text-white'
+                  : 'border-[var(--vr-border)] bg-[var(--vr-bg)] text-[var(--vr-amber)] hover:border-[var(--vr-amber)]'
+              }`}
+            >
+              <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Hidden Bank Explorer</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => updateSettings({ unlockAllTones: !unlockAllTones })}
+              aria-pressed={unlockAllTones}
+              className={`min-h-[44px] px-3.5 rounded-lg border text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer ${
+                unlockAllTones
+                  ? 'border-[var(--vr-amber)] bg-[var(--vr-amber)]/20 text-[var(--vr-amber)]'
+                  : 'border-[var(--vr-border)] bg-[var(--vr-bg)] text-[var(--vr-muted)] hover:text-white'
+              }`}
+            >
+              {unlockAllTones ? (
+                <Unlock className="h-4 w-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {unlockAllTones ? 'Unlock All: ON (All Engines)' : `Filtered: ${engineLabel}`}
+              </span>
+            </button>
+          </div>
         </div>
+
+        {/* Hidden Bank / GM2 Variation Explorer */}
+        {explorerOpen && (
+          <div className="rounded-lg border border-[var(--vr-amber)]/45 bg-[var(--vr-bg)] p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--vr-amber)]">
+                Hidden Tone &amp; GM2 Variation Explorer (Ch {targetChannel})
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { label: 'GM2 Var 1', msb: 121, lsb: 1 },
+                  { label: 'GM2 Var 2', msb: 121, lsb: 2 },
+                  { label: 'GM2 Var 3', msb: 121, lsb: 3 },
+                  { label: 'VR-09 Panel', msb: 85, lsb: 64 },
+                  { label: 'Drums', msb: 120, lsb: 0 },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => auditionHiddenTone(preset.msb, preset.lsb, expProg)}
+                    className="min-h-[34px] px-2.5 rounded border border-[var(--vr-border)] bg-[var(--vr-panel)] hover:border-[var(--vr-amber)] text-[11px] font-bold text-[var(--vr-text)] cursor-pointer"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {[
+                { label: 'MSB (CC 0)', val: expMsb, set: (v: number) => auditionHiddenTone(v, expLsb, expProg) },
+                { label: 'LSB / Var (CC 32)', val: expLsb, set: (v: number) => auditionHiddenTone(expMsb, v, expProg) },
+                { label: 'Program (PC)', val: expProg, set: (v: number) => auditionHiddenTone(expMsb, expLsb, v) },
+              ].map((ctrl) => (
+                <div
+                  key={ctrl.label}
+                  className="flex items-center justify-between rounded-lg border border-[var(--vr-border)] bg-[var(--vr-panel)] p-1.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => ctrl.set(ctrl.val - 1)}
+                    className="min-h-[40px] min-w-[40px] rounded bg-[var(--vr-bg)] hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                  >
+                    <Minus className="h-4 w-4" />
+                  </button>
+                  <div className="text-center">
+                    <div className="text-[10px] text-[var(--vr-muted)] uppercase font-bold">
+                      {ctrl.label}
+                    </div>
+                    <div className="lcd-readout text-sm font-mono font-bold tabular-nums">
+                      {ctrl.val}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => ctrl.set(ctrl.val + 1)}
+                    className="min-h-[40px] min-w-[40px] rounded bg-[var(--vr-bg)] hover:bg-white/10 flex items-center justify-center cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={customName}
+                onChange={(e) => setCustomName(e.target.value)}
+                placeholder={`Name this sound (e.g. Hidden Strings ${expMsb}/${expLsb}/${expProg})...`}
+                className="flex-1 min-w-[200px] min-h-[44px] px-3 rounded-lg border border-[var(--vr-border)] bg-[var(--vr-panel)] text-xs text-white focus:outline-none focus:border-[var(--vr-amber)]"
+              />
+              <button
+                type="button"
+                onClick={handleSaveHiddenTone}
+                className="min-h-[44px] px-4 rounded-lg bg-[var(--vr-red)] hover:bg-[#f02e36] text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Save className="h-4 w-4" aria-hidden="true" />
+                Save to Tone Finder
+              </button>
+            </div>
+
+            {customTones.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[var(--vr-border)]">
+                <span className="text-[10px] font-bold uppercase text-[var(--vr-muted)]">
+                  Saved ({customTones.length}):
+                </span>
+                {customTones.map((ct) => (
+                  <span
+                    key={ct.id}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[var(--vr-border)] bg-[var(--vr-panel)] text-[11px]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTone(ct)}
+                      className="font-semibold text-[var(--vr-amber)] hover:underline cursor-pointer"
+                    >
+                      {ct.name}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeCustomTone(ct.id)}
+                      aria-label={`Remove custom tone ${ct.name}`}
+                      className="text-[var(--vr-muted)] hover:text-red-400 cursor-pointer"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           {layers.map((layer) => {

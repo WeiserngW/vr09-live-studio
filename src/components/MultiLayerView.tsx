@@ -17,7 +17,11 @@ import {
   X,
 } from 'lucide-react';
 import { midiService } from '../midi/midiService';
-import { MAX_ROUTER_LAYERS } from '../midi/multiLayerRouter';
+import {
+  MAX_ROUTER_LAYERS,
+  remapExpressionValue,
+  type ExpressionCurve,
+} from '../midi/multiLayerRouter';
 import type { LayerConfig, LayerPriority, VoiceMode } from '../midi/types';
 import { getToneById, VR09_CHANNEL_ROLES } from '../midi/vr09Tones';
 import { useStudioStore } from '../store/useStudioStore';
@@ -51,6 +55,17 @@ const VOICE_MODE_OPTIONS: ReadonlyArray<{ id: VoiceMode; label: string }> = [
   { id: 'highest', label: 'Highest' },
 ];
 
+const EXPRESSION_CURVE_OPTIONS: ReadonlyArray<{
+  id: ExpressionCurve;
+  label: string;
+  desc: string;
+}> = [
+  { id: 'vr09-fix', label: 'VR-09 Fix', desc: 'Smooths VR-09 short-throw pedal' },
+  { id: 'linear', label: 'Linear', desc: '1:1 passthrough' },
+  { id: 'log', label: 'Log (Fast)', desc: 'Early organ swell' },
+  { id: 'exp', label: 'Exp (Late)', desc: 'Gentle late crescendo' },
+];
+
 // Visual split bar spans C1 (24) through C7 (96)
 const KEY_BAR_MIN = 24;
 const KEY_BAR_MAX = 96;
@@ -76,6 +91,10 @@ export function MultiLayerView({ onPickToneForLayer }: MultiLayerViewProps) {
   const activeVoiceCount = useStudioStore((s) => s.activeVoiceCount);
   const layerVoiceCounts = useStudioStore((s) => s.layerVoiceCounts);
   const softCeiling = useStudioStore((s) => s.settings.softCeiling);
+  const expressionCurve = useStudioStore((s) => s.settings.expressionCurve);
+  const expressionMin = useStudioStore((s) => s.settings.expressionMin);
+  const expressionMax = useStudioStore((s) => s.settings.expressionMax);
+  const updateSettings = useStudioStore((s) => s.updateSettings);
   const localControlOn = useStudioStore((s) => s.localControlOn);
 
   const setSoftCeiling = useStudioStore((s) => s.setSoftCeiling);
@@ -238,6 +257,71 @@ export function MultiLayerView({ onPickToneForLayer }: MultiLayerViewProps) {
             <span>0</span>
             <span>Headroom {voicePct}%</span>
             <span>{softCeiling !== null ? `Soft Guard ${softCeiling}` : 'VR-09 Max 128'}</span>
+          </div>
+        </div>
+      </section>
+
+      {/* 1B. SOFTWARE EXPRESSION PEDAL CURVE FIX (CC 11) */}
+      <section
+        aria-label="Expression Pedal Curve Fix"
+        className="rounded-xl border border-[var(--vr-border)] bg-[var(--vr-panel)] p-3.5 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-[var(--vr-amber)]">
+              Expression Pedal Curve Fix (CC 11)
+            </h2>
+            <p className="text-[11px] text-[var(--vr-muted)]">
+              Remaps VR-09 short-throw expression pedals in software — smooth swells with no resistor mod.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {EXPRESSION_CURVE_OPTIONS.map((opt) => {
+              const active = expressionCurve === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => updateSettings({ expressionCurve: opt.id })}
+                  title={opt.desc}
+                  aria-pressed={active}
+                  className={`min-h-[40px] px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                    active
+                      ? 'border-[var(--vr-amber)] bg-[var(--vr-amber)]/20 text-[var(--vr-amber)]'
+                      : 'border-[var(--vr-border)] bg-[var(--vr-bg)] text-[var(--vr-muted)] hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
+          <TouchFader
+            orientation="horizontal"
+            label="MIN FLOOR"
+            value={expressionMin}
+            min={0}
+            max={96}
+            accent="emerald"
+            onChange={(v) => updateSettings({ expressionMin: Math.min(v, expressionMax) })}
+          />
+          <TouchFader
+            orientation="horizontal"
+            label="MAX CEILING"
+            value={expressionMax}
+            min={32}
+            max={127}
+            accent="amber"
+            onChange={(v) => updateSettings({ expressionMax: Math.max(v, expressionMin) })}
+          />
+          <div className="rounded-lg border border-[var(--vr-border)] bg-[var(--vr-bg)] px-3 py-2 flex items-center justify-between text-[11px] font-mono">
+            <span className="text-[var(--vr-muted)]">50% Pedal →</span>
+            <span className="lcd-readout font-bold tabular-nums">
+              CC11 = {remapExpressionValue(64, expressionCurve, expressionMin, expressionMax)}
+            </span>
           </div>
         </div>
       </section>

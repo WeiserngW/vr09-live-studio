@@ -7,6 +7,7 @@ import type {
   MidiLogEntry,
   MidiPortInfo,
   SysExParamDef,
+  ToneDefinition,
 } from '../midi/types';
 import { MidiService, midiService } from '../midi/midiService';
 import { MAX_ROUTER_LAYERS, MultiLayerRouter } from '../midi/multiLayerRouter';
@@ -155,6 +156,7 @@ export interface StudioState {
   setlist: SetlistItem[];
   activeSetlistIndex: number;
   favoriteToneIds: string[];
+  customTones: ToneDefinition[];
   settings: StudioSettings;
 
   // MIDI actions
@@ -188,6 +190,7 @@ export interface StudioState {
   setDrawbar: (index: number, value: number) => void;
   applyDrawbarPreset: (values: readonly number[]) => void;
   setOrganParam: <K extends OrganParamKey>(key: K, value: OrganState[K]) => void;
+  applyOrganRecipe: (recipe: 'pro-polish' | 'jimmy-jazz' | 'jon-lord') => void;
 
   // VA Synth 3-Partial Deep Edit
   setSynthActivePart: (part: 'upper' | 'lower') => void;
@@ -212,6 +215,8 @@ export interface StudioState {
   releaseChannelNote: (channel: number, note: number) => void;
   sendChannelTone: (channel: number, toneId: string) => void;
   sendChannelVolume: (channel: number, volume: number) => void;
+  sendRawBankPc: (channel: number, bankMsb: number, bankLsb: number, program: number) => void;
+  sendRawSysEx: (bytes: Uint8Array) => void;
   panic: () => void;
 
   // Setlist actions
@@ -223,8 +228,10 @@ export interface StudioState {
   nextSong: () => void;
   prevSong: () => void;
 
-  // Favorites & Settings
+  // Favorites, Custom Tones & Settings
   toggleFavoriteTone: (toneId: string) => void;
+  addCustomTone: (tone: Omit<ToneDefinition, 'id'>) => ToneDefinition;
+  removeCustomTone: (toneId: string) => void;
   updateSettings: (patch: Partial<StudioSettings>) => void;
 
   // JSON Backup
@@ -369,6 +376,7 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
       setlist: DEFAULT_SETLIST.map((s) => ({ ...s })),
       activeSetlistIndex: 0,
       favoriteToneIds: [],
+      customTones: [],
       settings: { ...DEFAULT_SETTINGS },
 
       // --- MIDI Actions ---
@@ -427,6 +435,11 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
 
         const { settings } = get();
         const controlCh = clamp(settings.controlChannel, 1, 16);
+
+        if (!settings.transposeLocked && get().globalTranspose !== 0) {
+          router.setGlobalTranspose(0);
+          set({ globalTranspose: 0 });
+        }
 
         if (preset.bpm !== undefined) {
           tapTempo.setBpm(preset.bpm);
@@ -807,6 +820,47 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
         }
       },
 
+      applyOrganRecipe: (recipe) => {
+        const s = get();
+        const organLayer = s.layers.find((l) => {
+          const t = VR09_TONES.find((tone) => tone.id === l.toneId);
+          return t?.category === 'Organ' || l.channel === 4;
+        });
+
+        if (recipe === 'pro-polish') {
+          if (organLayer) s.setLayerVolume(organLayer.id, 90);
+          s.setOrganParam('keyClick', 7);
+          s.setOrganParam('leakage', 5);
+          s.setOrganParam('rotaryType', 2); // Twin Rotary
+          s.setEffectParam('overdriveLevel', 36);
+        } else if (recipe === 'jimmy-jazz') {
+          if (organLayer) s.setLayerVolume(organLayer.id, 92);
+          s.applyDrawbarPreset([8, 8, 8, 0, 0, 0, 0, 0, 0]);
+          s.setOrganParam('organType', 0);
+          s.setOrganParam('percussionOn', true);
+          s.setOrganParam('percussionHarmonic', 1); // 3rd
+          s.setOrganParam('percussionDecay', 1); // Fast
+          s.setOrganParam('percussionSoft', true);
+          s.setOrganParam('vibChorusOn', true);
+          s.setOrganParam('vibChorusType', 2); // V3
+          s.setOrganParam('rotarySpeed', 0); // Slow
+          s.setOrganParam('keyClick', 8);
+          s.setOrganParam('leakage', 6);
+          s.setEffectParam('overdriveLevel', 18);
+        } else if (recipe === 'jon-lord') {
+          if (organLayer) s.setLayerVolume(organLayer.id, 88);
+          s.applyDrawbarPreset([8, 8, 8, 8, 6, 6, 6, 6, 8]);
+          s.setOrganParam('organType', 1); // Rock
+          s.setOrganParam('percussionOn', false);
+          s.setOrganParam('vibChorusOn', false);
+          s.setOrganParam('rotaryType', 2); // Twin Rotary
+          s.setOrganParam('rotarySpeed', 1); // Fast
+          s.setOrganParam('keyClick', 9);
+          s.setOrganParam('leakage', 7);
+          s.setEffectParam('overdriveLevel', 74);
+        }
+      },
+
       // --- VA Synth 3-Partial Deep Edit ---
       setSynthActivePart: (part) =>
         set((state) => ({
@@ -968,7 +1022,9 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
       },
 
       sendChannelTone: (channel, toneId) => {
-        const tone = VR09_TONES.find((t) => t.id === toneId);
+        const tone =
+          VR09_TONES.find((t) => t.id === toneId) ??
+          get().customTones.find((t) => t.id === toneId);
         if (tone) {
           midi.sendProgramChange(channel, tone.bankMsb, tone.bankLsb, tone.program);
         }
@@ -976,6 +1032,19 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
 
       sendChannelVolume: (channel, volume) => {
         midi.sendCC(channel, 7, Math.max(0, Math.min(127, Math.round(volume))));
+      },
+
+      sendRawBankPc: (channel, bankMsb, bankLsb, program) => {
+        midi.sendProgramChange(
+          clamp(channel, 1, 16),
+          clamp(bankMsb, 0, 127),
+          clamp(bankLsb, 0, 127),
+          clamp(program, 0, 127),
+        );
+      },
+
+      sendRawSysEx: (bytes) => {
+        midi.sendSysEx(bytes);
       },
 
       panic: () => {
@@ -1048,7 +1117,7 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
         get().selectSetlistIndex(prevIdx);
       },
 
-      // --- Favorites & Settings ---
+      // --- Favorites, Custom Tones & Settings ---
       toggleFavoriteTone: (toneId) =>
         set((state) => {
           const exists = state.favoriteToneIds.includes(toneId);
@@ -1058,6 +1127,26 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
               : [...state.favoriteToneIds, toneId],
           };
         }),
+
+      addCustomTone: (toneInput) => {
+        const created: ToneDefinition = {
+          ...toneInput,
+          id: `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        };
+        set((state) => ({
+          customTones: [created, ...state.customTones],
+          favoriteToneIds: state.favoriteToneIds.includes(created.id)
+            ? state.favoriteToneIds
+            : [...state.favoriteToneIds, created.id],
+        }));
+        return created;
+      },
+
+      removeCustomTone: (toneId) =>
+        set((state) => ({
+          customTones: state.customTones.filter((t) => t.id !== toneId),
+          favoriteToneIds: state.favoriteToneIds.filter((id) => id !== toneId),
+        })),
 
       updateSettings: (patch) => {
         const next: StudioSettings = { ...get().settings, ...patch };
@@ -1070,6 +1159,17 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
           router.setSoftCeiling(next.softCeiling);
           shouldSyncVoices = true;
         }
+        if (
+          patch.expressionCurve !== undefined ||
+          patch.expressionMin !== undefined ||
+          patch.expressionMax !== undefined
+        ) {
+          router.setExpressionConfig({
+            curve: next.expressionCurve,
+            min: next.expressionMin,
+            max: next.expressionMax,
+          });
+        }
         set({ settings: next });
         if (shouldSyncVoices) {
           syncVoiceMetrics();
@@ -1078,13 +1178,14 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
 
       // --- JSON Backup ---
       exportBackupJson: () => {
-        const { presets, setlist, favoriteToneIds, settings } = get();
+        const { presets, setlist, favoriteToneIds, customTones, settings } = get();
         const payload: StudioBackupV1 = {
           version: 1,
           exportedAt: new Date().toISOString(),
           presets,
           setlist,
           favoriteToneIds,
+          customTones,
           settings,
         };
         return JSON.stringify(payload, null, 2);
@@ -1133,6 +1234,17 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
 
         router.setPrimaryInputChannel(mergedSettings.primaryInputChannel);
         router.setSoftCeiling(mergedSettings.softCeiling);
+        router.setExpressionConfig({
+          curve: mergedSettings.expressionCurve,
+          min: mergedSettings.expressionMin,
+          max: mergedSettings.expressionMax,
+        });
+
+        const importedCustomTones = Array.isArray(obj.customTones)
+          ? (obj.customTones as ToneDefinition[]).filter(
+              (t) => t && typeof t.id === 'string' && typeof t.name === 'string',
+            )
+          : [];
 
         set({
           presets: obj.presets.map((p) => ({
@@ -1143,6 +1255,7 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
           })),
           setlist: obj.setlist.map((s) => ({ ...s })),
           favoriteToneIds: [...obj.favoriteToneIds],
+          customTones: importedCustomTones,
           settings: mergedSettings,
           activeSetlistIndex: 0,
         });
@@ -1161,6 +1274,7 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
             presets: state.presets,
             setlist: state.setlist,
             favoriteToneIds: state.favoriteToneIds,
+            customTones: state.customTones,
             settings: state.settings,
             activePresetId: state.activePresetId,
             activeSetlistIndex: state.activeSetlistIndex,
@@ -1206,6 +1320,11 @@ export function createStudioStore(deps: StudioStoreDeps): StoreApi<StudioState> 
             if (!state) return;
             router.setPrimaryInputChannel(state.settings.primaryInputChannel);
             router.setSoftCeiling(state.settings.softCeiling);
+            router.setExpressionConfig({
+              curve: state.settings.expressionCurve,
+              min: state.settings.expressionMin,
+              max: state.settings.expressionMax,
+            });
             const active = state.presets.find((p) => p.id === state.activePresetId);
             if (active) {
               const isMultilayer = active.type === 'multilayer';

@@ -4,6 +4,44 @@ export const MAX_ROUTER_LAYERS = 8;
 export const DEFAULT_PRIMARY_INPUT_CHANNEL = 4;
 export const DEFAULT_SOFT_CEILING = 84;
 
+export type ExpressionCurve = 'linear' | 'vr09-fix' | 'log' | 'exp';
+
+/**
+ * Remaps incoming MIDI CC 11 (Expression / Swell) 0..127 through the chosen response curve
+ * and [min, max] floor/ceiling. `'vr09-fix'` compensates for the VR-09's cramped early-throw
+ * expression pedal response so swells stay smooth across the full physical pedal range.
+ */
+export function remapExpressionValue(
+  raw: number,
+  curve: ExpressionCurve,
+  min = 0,
+  max = 127,
+): number {
+  const clampedRaw = clamp7(raw);
+  const lo = clamp7(Math.min(min, max));
+  const hi = clamp7(Math.max(min, max));
+  const norm = clampedRaw / 127;
+
+  let shaped: number;
+  switch (curve) {
+    case 'vr09-fix':
+      shaped = Math.pow(norm, 1.85);
+      break;
+    case 'log':
+      shaped = Math.sqrt(norm);
+      break;
+    case 'exp':
+      shaped = Math.pow(norm, 2.4);
+      break;
+    case 'linear':
+    default:
+      shaped = norm;
+      break;
+  }
+
+  return clamp7(lo + shaped * (hi - lo));
+}
+
 export interface ActiveVoice {
   layerId: string;
   channel: number;
@@ -48,6 +86,9 @@ export class MultiLayerRouter {
   private enabled: boolean;
   private globalTranspose = 0;
   private softCeiling: number | null;
+  private expressionCurve: ExpressionCurve = 'linear';
+  private expressionMin = 0;
+  private expressionMax = 127;
 
   private voices: ActiveVoice[] = [];
   private layerHeldNotes = new Map<string, HeldNoteEntry[]>();
@@ -211,6 +252,16 @@ export class MultiLayerRouter {
     this.enforceSoftCeiling();
   }
 
+  setExpressionConfig(cfg: {
+    curve?: ExpressionCurve;
+    min?: number;
+    max?: number;
+  }): void {
+    if (cfg.curve !== undefined) this.expressionCurve = cfg.curve;
+    if (cfg.min !== undefined) this.expressionMin = clamp7(cfg.min);
+    if (cfg.max !== undefined) this.expressionMax = clamp7(cfg.max);
+  }
+
   handleIncomingMidi(data: Uint8Array): void {
     if (!this.enabled || data.length === 0) return;
 
@@ -273,8 +324,13 @@ export class MultiLayerRouter {
 
   sendMasterSwell(value: number): void {
     if (!this.enabled) return;
-    const clamped = clamp7(value);
-    this.routeCC(11, clamped, (layer) => layer.passSwell);
+    const remapped = remapExpressionValue(
+      value,
+      this.expressionCurve,
+      this.expressionMin,
+      this.expressionMax,
+    );
+    this.routeCC(11, remapped, (layer) => layer.passSwell);
   }
 
   releaseLayerLatch(layerId: string): void {
@@ -511,7 +567,13 @@ export class MultiLayerRouter {
     }
 
     if (cc === 11) {
-      this.routeCC(11, value, (layer) => layer.passSwell);
+      const remapped = remapExpressionValue(
+        value,
+        this.expressionCurve,
+        this.expressionMin,
+        this.expressionMax,
+      );
+      this.routeCC(11, remapped, (layer) => layer.passSwell);
       return;
     }
 
