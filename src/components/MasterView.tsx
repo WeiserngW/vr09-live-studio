@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Disc3,
   Drum,
   Lock,
   Music2,
@@ -8,7 +7,6 @@ import {
   Power,
   Search,
   Shield,
-  Sliders,
   Square,
   Waves,
   Zap,
@@ -22,7 +20,7 @@ import {
 import type { LayerConfig, VoiceMode } from '../midi/types';
 import { VR09_TONES } from '../midi/vr09Tones';
 import { useStudioStore } from '../store/useStudioStore';
-import { DrawbarBank } from './DrawbarBank';
+import { HardwareMonitorStrip } from './HardwareMonitorStrip';
 import { TouchFader } from './TouchFader';
 
 export interface MasterViewProps {
@@ -57,9 +55,7 @@ const SYNTH_QUICK_TONES = [
 ];
 
 const DRUM_KITS = VR09_TONES.filter((t) => t.engine === 'drum');
-
 const findToneById = (id: string) => VR09_TONES.find((t) => t.id === id);
-
 const VOICE_MODE_CYCLE: readonly VoiceMode[] = ['poly', 'lowest', 'highest', 'mono'];
 
 function findSectionLayer(
@@ -109,11 +105,8 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
   const bpm = useStudioStore((s) => s.bpm);
 
   const organ = useStudioStore((s) => s.organ);
-  const setOrganParam = useStudioStore((s) => s.setOrganParam);
   const synth = useStudioStore((s) => s.synth);
   const setSynthPartialParam = useStudioStore((s) => s.setSynthPartialParam);
-  const effects = useStudioStore((s) => s.effects);
-  const setEffectParam = useStudioStore((s) => s.setEffectParam);
 
   const triggerChannelNote = useStudioStore((s) => s.triggerChannelNote);
   const releaseChannelNote = useStudioStore((s) => s.releaseChannelNote);
@@ -262,7 +255,7 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
 
   return (
     <div className="max-w-[1600px] mx-auto px-3 sm:px-4 py-3 space-y-3">
-      {/* Compact Preset Quick Strip */}
+      {/* Compact Program / Preset Quick Strip */}
       <section
         aria-label="Master Preset Strip"
         className="rounded-xl border border-[var(--vr-border)] bg-[var(--vr-panel)] px-3 py-2 flex items-center gap-2 overflow-x-auto"
@@ -292,7 +285,7 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
         })}
       </section>
 
-      {/* NORD / VR-09 4-ZONE MASTER CONSOLE */}
+      {/* NORD / VR-09 4-ZONE MASTER CONSOLE (iPad-exclusive controls; hardware knobs monitored below) */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
         {/* ==================== ZONE 1: ORGAN ==================== */}
         <section
@@ -303,7 +296,6 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
               : 'border-[var(--vr-border)]'
           }`}
         >
-          {/* Section Header */}
           <div className="px-3 py-2.5 bg-[var(--vr-bg)] border-b border-[var(--vr-border)] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <span
@@ -318,7 +310,7 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
                   ORGAN
                 </h2>
                 <p className="text-[11px] text-[var(--vr-muted)] truncate">
-                  {organLayer ? findToneById(organLayer.toneId)?.name ?? organLayer.name : 'Ch 4 • Virtual Tonewheel'}
+                  {organLayer ? findToneById(organLayer.toneId)?.name ?? organLayer.name : 'Ch 4 • Tonewheel'}
                 </p>
               </div>
             </div>
@@ -360,8 +352,8 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
               })}
             </div>
 
-            {/* Level Fader + Hardware Organ Switches */}
-            <div className="flex items-stretch gap-3">
+            {/* Level Fader + iPad-exclusive Organ Routing */}
+            <div className="flex items-stretch gap-3 flex-1">
               <div className="flex flex-col items-center">
                 <TouchFader
                   label="LEVEL"
@@ -369,7 +361,7 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
                   min={0}
                   max={127}
                   accent="amber"
-                  heightClass="h-36"
+                  heightClass="h-44"
                   onChange={(v) => {
                     const target = ensureSectionLayer('organ');
                     if (target) setLayerVolume(target.id, v);
@@ -383,7 +375,7 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
                   <button
                     type="button"
                     onClick={() => shiftOctave(organLayer, -1)}
-                    className="min-h-[40px] min-w-[40px] rounded bg-[var(--vr-panel)] hover:bg-white/10 text-xs font-bold cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] rounded bg-[var(--vr-panel)] hover:bg-white/10 text-xs font-bold cursor-pointer"
                   >
                     -OCT
                   </button>
@@ -393,82 +385,67 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
                   <button
                     type="button"
                     onClick={() => shiftOctave(organLayer, 1)}
-                    className="min-h-[40px] min-w-[40px] rounded bg-[var(--vr-panel)] hover:bg-white/10 text-xs font-bold cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] rounded bg-[var(--vr-panel)] hover:bg-white/10 text-xs font-bold cursor-pointer"
                   >
                     +OCT
                   </button>
                 </div>
 
-                {/* Organ Switches */}
+                {/* Routing Toggles */}
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
-                    onClick={() =>
-                      setOrganParam('rotarySpeed', organ.rotarySpeed === 1 ? 0 : 1)
-                    }
+                    onClick={() => {
+                      const target = ensureSectionLayer('organ');
+                      if (target) updateLayer(target.id, { passSwell: !target.passSwell });
+                    }}
+                    className={`min-h-[44px] px-2 rounded-lg border text-[11px] font-extrabold uppercase cursor-pointer ${
+                      organLayer?.passSwell ?? true
+                        ? 'border-[var(--vr-amber)] bg-[var(--vr-amber)]/20 text-[var(--vr-amber)]'
+                        : 'border-[var(--vr-border)] bg-[var(--vr-bg)] text-[var(--vr-muted)]'
+                    }`}
+                  >
+                    SWELL
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = ensureSectionLayer('organ');
+                      if (target) toggleLayerLatch(target.id);
+                    }}
                     className={`min-h-[44px] px-2 rounded-lg border text-[11px] font-extrabold uppercase flex items-center justify-center gap-1 cursor-pointer ${
-                      organ.rotarySpeed === 1
-                        ? 'border-[var(--vr-red)] bg-[var(--vr-red)]/20 text-white'
-                        : 'border-[var(--vr-border)] bg-[var(--vr-bg)] text-[var(--vr-muted)]'
-                    }`}
-                  >
-                    <Disc3 className="h-3.5 w-3.5" aria-hidden="true" />
-                    {organ.rotarySpeed === 1 ? 'FAST' : 'SLOW'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setOrganParam('rotaryBrake', !organ.rotaryBrake)}
-                    className={`min-h-[44px] px-2 rounded-lg border text-[11px] font-extrabold uppercase cursor-pointer ${
-                      organ.rotaryBrake
+                      organLayer?.latch
                         ? 'border-[var(--vr-amber)] bg-[var(--vr-amber)]/20 text-[var(--vr-amber)]'
                         : 'border-[var(--vr-border)] bg-[var(--vr-bg)] text-[var(--vr-muted)]'
                     }`}
                   >
-                    BRAKE
+                    <Lock className="h-3 w-3" aria-hidden="true" />
+                    LATCH
                   </button>
+                </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setOrganParam('percussionOn', !organ.percussionOn)}
-                    className={`min-h-[44px] px-2 rounded-lg border text-[11px] font-extrabold uppercase cursor-pointer ${
-                      organ.percussionOn
-                        ? 'border-[var(--vr-amber)] bg-[var(--vr-amber)]/20 text-[var(--vr-amber)]'
-                        : 'border-[var(--vr-border)] bg-[var(--vr-bg)] text-[var(--vr-muted)]'
-                    }`}
-                  >
-                    PERC {organ.percussionHarmonic === 1 ? '3RD' : '2ND'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setOrganParam('vibChorusOn', !organ.vibChorusOn)}
-                    className={`min-h-[44px] px-2 rounded-lg border text-[11px] font-extrabold uppercase cursor-pointer ${
-                      organ.vibChorusOn
-                        ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300'
-                        : 'border-[var(--vr-border)] bg-[var(--vr-bg)] text-[var(--vr-muted)]'
-                    }`}
-                  >
-                    V/C {organ.vibChorusOn ? 'ON' : 'OFF'}
-                  </button>
+                {/* Read-only Drawbar registration summary */}
+                <div className="rounded-lg border border-[var(--vr-border)] bg-[var(--vr-bg)] px-2.5 py-2 text-center select-none">
+                  <div className="text-[9px] font-bold uppercase tracking-wider text-[var(--vr-muted)] mb-0.5">
+                    HW Drawbars (Monitor)
+                  </div>
+                  <div className="lcd-readout text-sm font-mono font-bold tracking-widest tabular-nums">
+                    {organ.drawbars.join('')}
+                  </div>
                 </div>
 
                 {organLayer && (
                   <button
                     type="button"
                     onClick={() => onPickToneForLayer(organLayer.id)}
-                    className="min-h-[40px] px-2.5 rounded-lg border border-[var(--vr-border)] bg-[var(--vr-bg)] hover:border-zinc-500 text-[11px] font-semibold text-[var(--vr-muted)] hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] px-2.5 rounded-lg border border-[var(--vr-border)] bg-[var(--vr-bg)] hover:border-zinc-500 text-xs font-semibold text-[var(--vr-muted)] hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Search className="h-3.5 w-3.5" aria-hidden="true" />
-                    Browse Organ Tones
+                    Browse Organ
                   </button>
                 )}
               </div>
-            </div>
-
-            {/* Compact 9 Drawbars right inside Organ Zone */}
-            <div className="pt-1 border-t border-[var(--vr-border)]">
-              <DrawbarBank compact />
             </div>
           </div>
         </section>
@@ -538,8 +515,8 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
               })}
             </div>
 
-            {/* Level Fader + Piano Controls */}
-            <div className="flex items-stretch gap-3">
+            {/* Level Fader + Piano Routing Controls */}
+            <div className="flex items-stretch gap-3 flex-1">
               <div className="flex flex-col items-center">
                 <TouchFader
                   label="LEVEL"
@@ -547,7 +524,7 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
                   min={0}
                   max={127}
                   accent="emerald"
-                  heightClass="h-36"
+                  heightClass="h-44"
                   onChange={(v) => {
                     const target = ensureSectionLayer('piano');
                     if (target) setLayerVolume(target.id, v);
@@ -561,7 +538,7 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
                   <button
                     type="button"
                     onClick={() => shiftOctave(pianoLayer, -1)}
-                    className="min-h-[40px] min-w-[40px] rounded bg-[var(--vr-panel)] hover:bg-white/10 text-xs font-bold cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] rounded bg-[var(--vr-panel)] hover:bg-white/10 text-xs font-bold cursor-pointer"
                   >
                     -OCT
                   </button>
@@ -571,7 +548,7 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
                   <button
                     type="button"
                     onClick={() => shiftOctave(pianoLayer, 1)}
-                    className="min-h-[40px] min-w-[40px] rounded bg-[var(--vr-panel)] hover:bg-white/10 text-xs font-bold cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] rounded bg-[var(--vr-panel)] hover:bg-white/10 text-xs font-bold cursor-pointer"
                   >
                     +OCT
                   </button>
@@ -634,35 +611,13 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
                   <button
                     type="button"
                     onClick={() => onPickToneForLayer(pianoLayer.id)}
-                    className="min-h-[40px] px-2.5 rounded-lg border border-[var(--vr-border)] bg-[var(--vr-bg)] hover:border-zinc-500 text-[11px] font-semibold text-[var(--vr-muted)] hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="min-h-[44px] px-2.5 rounded-lg border border-[var(--vr-border)] bg-[var(--vr-bg)] hover:border-zinc-500 text-xs font-semibold text-[var(--vr-muted)] hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Search className="h-3.5 w-3.5" aria-hidden="true" />
                     Browse Piano / EP
                   </button>
                 )}
               </div>
-            </div>
-
-            {/* Piano Character Sliders */}
-            <div className="pt-2 border-t border-[var(--vr-border)] space-y-2 mt-auto">
-              <TouchFader
-                orientation="horizontal"
-                label="TONE / BRIGHT"
-                value={effects.tone}
-                min={0}
-                max={127}
-                accent="amber"
-                onChange={(v) => setEffectParam('tone', v)}
-              />
-              <TouchFader
-                orientation="horizontal"
-                label="COMPRESSOR"
-                value={effects.compressor}
-                min={0}
-                max={127}
-                accent="emerald"
-                onChange={(v) => setEffectParam('compressor', v)}
-              />
             </div>
           </div>
         </section>
@@ -750,7 +705,6 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
               </div>
 
               <div className="flex-1 flex flex-col justify-between gap-2">
-                {/* Octave Shift */}
                 <div className="flex items-center justify-between gap-1 rounded-lg border border-[var(--vr-border)] bg-[var(--vr-bg)] p-1">
                   <button
                     type="button"
@@ -771,7 +725,6 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
                   </button>
                 </div>
 
-                {/* Synth Switches */}
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
@@ -833,7 +786,7 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
               </div>
             </div>
 
-            {/* Quick VA Synth Filter & Env */}
+            {/* Hidden VA Synth Filter & Env (Not on VR-09 front panel) */}
             <div className="pt-2 border-t border-[var(--vr-border)] grid grid-cols-2 gap-2 mt-auto">
               <TouchFader
                 orientation="horizontal"
@@ -924,7 +877,6 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
           </div>
 
           <div className="p-3 flex-1 flex flex-col gap-3">
-            {/* Kit Picker + Level Fader + Groove Transport */}
             <div className="flex items-stretch gap-3">
               <div className="flex flex-col items-center">
                 <TouchFader
@@ -1051,90 +1003,48 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
         </section>
       </div>
 
-      {/* ==================== MASTER FX & SWELL CONSOLE BAR ==================== */}
+      {/* ==================== MASTER SWELL + LIVE VOICES ==================== */}
       <section
-        aria-label="Master Effects and Swell"
-        className="rounded-xl border border-[var(--vr-border)] bg-[var(--vr-panel)] p-3"
+        aria-label="Master Swell and Voice Meter"
+        className="rounded-xl border border-[var(--vr-border)] bg-[var(--vr-panel)] p-3 flex flex-col sm:flex-row sm:items-center gap-3"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div className="flex items-center gap-2">
-            <Sliders className="h-4 w-4 text-[var(--vr-red)]" aria-hidden="true" />
-            <h3 className="text-xs font-black uppercase tracking-widest text-[var(--vr-text)]">
-              MASTER FX &amp; EXPRESSION SWELL
-            </h3>
-          </div>
-
-          <div className="flex items-center gap-3 text-xs font-mono tabular-nums">
-            <span className="flex items-center gap-1.5 text-[var(--vr-muted)]">
-              <Music2 className="h-3.5 w-3.5 text-[var(--vr-amber)]" aria-hidden="true" />
-              Voices:
-              <strong
-                className={
-                  voicePct >= 90
-                    ? 'text-[var(--vr-red)]'
-                    : voicePct >= 70
-                      ? 'text-[var(--vr-amber)]'
-                      : 'text-emerald-400'
-                }
-              >
-                {activeVoiceCount}/{voiceCeiling}
-              </strong>
-            </span>
-            <span className="flex items-center gap-1 text-[var(--vr-muted)]">
-              <Zap className="h-3.5 w-3.5 text-[var(--vr-red)]" aria-hidden="true" />
-              {layers.filter((l) => l.enabled && !l.muted).length} Active Layers
-            </span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="flex-1">
           <TouchFader
             orientation="horizontal"
-            label="MASTER SWELL (CC 11)"
+            label="MASTER SWELL (CC 11 • SWELL LAYERS ONLY)"
             value={masterSwell}
             min={0}
             max={127}
             accent="amber"
             onChange={setMasterSwell}
           />
-          <TouchFader
-            orientation="horizontal"
-            label="OVERDRIVE"
-            value={effects.overdriveLevel}
-            min={0}
-            max={127}
-            accent="red"
-            onChange={(v) => setEffectParam('overdriveLevel', v)}
-          />
-          <TouchFader
-            orientation="horizontal"
-            label="MFX DEPTH"
-            value={effects.mfxDepth}
-            min={0}
-            max={127}
-            accent="red"
-            onChange={(v) => setEffectParam('mfxDepth', v)}
-          />
-          <TouchFader
-            orientation="horizontal"
-            label="DELAY"
-            value={effects.delayLevel}
-            min={0}
-            max={127}
-            accent="emerald"
-            onChange={(v) => setEffectParam('delayLevel', v)}
-          />
-          <TouchFader
-            orientation="horizontal"
-            label="REVERB"
-            value={effects.reverbLevel}
-            min={0}
-            max={127}
-            accent="emerald"
-            onChange={(v) => setEffectParam('reverbLevel', v)}
-          />
+        </div>
+
+        <div className="flex items-center gap-4 px-3 py-2 rounded-lg border border-[var(--vr-border)] bg-[var(--vr-bg)] text-xs font-mono tabular-nums shrink-0">
+          <span className="flex items-center gap-1.5 text-[var(--vr-muted)]">
+            <Music2 className="h-3.5 w-3.5 text-[var(--vr-amber)]" aria-hidden="true" />
+            Voices:
+            <strong
+              className={
+                voicePct >= 90
+                  ? 'text-[var(--vr-red)]'
+                  : voicePct >= 70
+                    ? 'text-[var(--vr-amber)]'
+                    : 'text-emerald-400'
+              }
+            >
+              {activeVoiceCount}/{voiceCeiling}
+            </strong>
+          </span>
+          <span className="flex items-center gap-1 text-[var(--vr-muted)]">
+            <Zap className="h-3.5 w-3.5 text-[var(--vr-red)]" aria-hidden="true" />
+            {layers.filter((l) => l.enabled && !l.muted).length} Layers
+          </span>
         </div>
       </section>
+
+      {/* ==================== READ-ONLY VR-09 HARDWARE PANEL MONITOR ==================== */}
+      <HardwareMonitorStrip />
     </div>
   );
 }

@@ -1,20 +1,16 @@
 import { useState } from 'react';
 import {
   Check,
-  Disc3,
-  Flame,
   Lock,
-  PauseOctagon,
   Plus,
   Radio,
-  Sparkles,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { getToneById } from '../midi/vr09Tones';
 import { useStudioStore } from '../store/useStudioStore';
-import { DrawbarBank } from './DrawbarBank';
+import { HardwareMonitorStrip } from './HardwareMonitorStrip';
 import { TouchFader } from './TouchFader';
 
 export function QuickPlayView() {
@@ -34,10 +30,6 @@ export function QuickPlayView() {
   const masterSwell = useStudioStore((s) => s.masterSwell);
   const setMasterSwell = useStudioStore((s) => s.setMasterSwell);
 
-  const organ = useStudioStore((s) => s.organ);
-  const setOrganParam = useStudioStore((s) => s.setOrganParam);
-  const effects = useStudioStore((s) => s.effects);
-  const setEffectParam = useStudioStore((s) => s.setEffectParam);
   const localControlOn = useStudioStore((s) => s.localControlOn);
   const setLocalControl = useStudioStore((s) => s.setLocalControl);
 
@@ -47,20 +39,9 @@ export function QuickPlayView() {
 
   const [saveOpen, setSaveOpen] = useState(false);
   const [presetName, setPresetName] = useState('');
-  const [lastOverdriveLevel, setLastOverdriveLevel] = useState(48);
 
   const activePartialIndex = synth.activePartial === 'all' ? 0 : synth.activePartial - 1;
   const activePartial = synth.partials[activePartialIndex] ?? synth.partials[0];
-  const overdriveActive = effects.overdriveLevel > 0;
-
-  const handleToggleOverdrive = () => {
-    if (overdriveActive) {
-      setLastOverdriveLevel(effects.overdriveLevel);
-      setEffectParam('overdriveLevel', 0);
-    } else {
-      setEffectParam('overdriveLevel', Math.max(24, lastOverdriveLevel));
-    }
-  };
 
   const handleSavePreset = () => {
     const trimmed = presetName.trim();
@@ -376,195 +357,59 @@ export function QuickPlayView() {
         </div>
       </section>
 
-      {/* ZONE 3: LIVE TWEAK STRIP (Big Toggles + Compact Drawbars + Quick Synth) */}
-      <section aria-label="Live Tweak Strip" className="space-y-3">
+      {/* ZONE 3: VR-09 HARDWARE MONITOR + HIDDEN VA SYNTH + LOCAL CONTROL */}
+      <section aria-label="Hardware Monitor and Hidden Synth" className="space-y-3">
         <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--vr-muted)]">
-          3 • Live Tweak Strip
+          3 • Hardware Panel Monitor &amp; Hidden VA Synth
         </h2>
 
-        {/* Big Tactile Stage Toggles */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          {/* Rotary Slow/Fast */}
-          <button
-            type="button"
-            onClick={() => setOrganParam('rotarySpeed', organ.rotarySpeed === 1 ? 0 : 1)}
-            aria-pressed={organ.rotarySpeed === 1}
-            className={`min-h-[56px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 transition-all cursor-pointer ${
-              organ.rotarySpeed === 1
-                ? 'border-[var(--vr-red)] bg-[var(--vr-red)]/15 text-white'
-                : 'border-[var(--vr-border)] bg-[var(--vr-panel)] text-[var(--vr-text)] hover:border-zinc-500'
-            }`}
-          >
-            <span className="flex items-center gap-2 text-left">
-              <Disc3
-                className={`h-5 w-5 shrink-0 ${
-                  organ.rotarySpeed === 1 ? 'text-[var(--vr-red)] animate-spin' : 'text-[var(--vr-muted)]'
-                }`}
-                aria-hidden="true"
-              />
-              <span>
-                <span className="block text-xs font-bold uppercase">Rotary</span>
-                <span className="block text-[11px] font-mono text-[var(--vr-amber)]">
-                  {organ.rotarySpeed === 1 ? 'FAST' : 'SLOW'}
-                </span>
-              </span>
-            </span>
-            <span
-              className={`h-3 w-3 rounded-full shrink-0 ${
-                organ.rotarySpeed === 1
-                  ? 'bg-[var(--vr-red)] shadow-[0_0_8px_var(--vr-red)]'
-                  : 'bg-zinc-600'
-              }`}
-              aria-hidden="true"
-            />
-          </button>
+        <HardwareMonitorStrip />
 
-          {/* Rotary Brake */}
-          <button
-            type="button"
-            onClick={() => setOrganParam('rotaryBrake', !organ.rotaryBrake)}
-            aria-pressed={organ.rotaryBrake}
-            className={`min-h-[56px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 transition-all cursor-pointer ${
-              organ.rotaryBrake
-                ? 'border-[var(--vr-amber)] bg-[var(--vr-amber)]/15 text-[var(--vr-amber)]'
-                : 'border-[var(--vr-border)] bg-[var(--vr-panel)] text-[var(--vr-text)] hover:border-zinc-500'
-            }`}
-          >
-            <span className="flex items-center gap-2 text-left">
-              <PauseOctagon className="h-5 w-5 shrink-0" aria-hidden="true" />
-              <span>
-                <span className="block text-xs font-bold uppercase">Brake</span>
-                <span className="block text-[11px] font-mono">
-                  {organ.rotaryBrake ? 'STOPPED' : 'OFF'}
-                </span>
-              </span>
-            </span>
-            <span
-              className={`h-3 w-3 rounded-full shrink-0 ${
-                organ.rotaryBrake
-                  ? 'bg-[var(--vr-amber)] shadow-[0_0_8px_var(--vr-amber)]'
-                  : 'bg-zinc-600'
-              }`}
-              aria-hidden="true"
-            />
-          </button>
-
-          {/* Overdrive */}
-          <button
-            type="button"
-            onClick={handleToggleOverdrive}
-            aria-pressed={overdriveActive}
-            className={`min-h-[56px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 transition-all cursor-pointer ${
-              overdriveActive
-                ? 'border-[var(--vr-red)] bg-[var(--vr-red)]/15 text-white'
-                : 'border-[var(--vr-border)] bg-[var(--vr-panel)] text-[var(--vr-text)] hover:border-zinc-500'
-            }`}
-          >
-            <span className="flex items-center gap-2 text-left">
-              <Flame
-                className={`h-5 w-5 shrink-0 ${
-                  overdriveActive ? 'text-[var(--vr-red)]' : 'text-[var(--vr-muted)]'
-                }`}
-                aria-hidden="true"
-              />
-              <span>
-                <span className="block text-xs font-bold uppercase">Overdrive</span>
-                <span className="block text-[11px] font-mono tabular-nums text-[var(--vr-amber)]">
-                  {overdriveActive ? `ON • ${effects.overdriveLevel}` : 'OFF'}
-                </span>
-              </span>
-            </span>
-            <span
-              className={`h-3 w-3 rounded-full shrink-0 ${
-                overdriveActive
-                  ? 'bg-[var(--vr-red)] shadow-[0_0_8px_var(--vr-red)]'
-                  : 'bg-zinc-600'
-              }`}
-              aria-hidden="true"
-            />
-          </button>
-
-          {/* MFX */}
-          <button
-            type="button"
-            onClick={() => setEffectParam('mfxSwitch', !effects.mfxSwitch)}
-            aria-pressed={effects.mfxSwitch}
-            className={`min-h-[56px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 transition-all cursor-pointer ${
-              effects.mfxSwitch
-                ? 'border-sky-400 bg-sky-500/15 text-sky-100'
-                : 'border-[var(--vr-border)] bg-[var(--vr-panel)] text-[var(--vr-text)] hover:border-zinc-500'
-            }`}
-          >
-            <span className="flex items-center gap-2 text-left">
-              <Sparkles
-                className={`h-5 w-5 shrink-0 ${
-                  effects.mfxSwitch ? 'text-sky-400' : 'text-[var(--vr-muted)]'
-                }`}
-                aria-hidden="true"
-              />
-              <span>
-                <span className="block text-xs font-bold uppercase">MFX</span>
-                <span className="block text-[11px] font-mono">
-                  {effects.mfxSwitch ? 'ON' : 'OFF'}
-                </span>
-              </span>
-            </span>
-            <span
-              className={`h-3 w-3 rounded-full shrink-0 ${
-                effects.mfxSwitch
-                  ? 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.85)]'
-                  : 'bg-zinc-600'
-              }`}
-              aria-hidden="true"
-            />
-          </button>
-
-          {/* Local Control ON/OFF */}
-          <button
-            type="button"
-            onClick={() => setLocalControl(!localControlOn)}
-            aria-pressed={localControlOn}
-            className={`min-h-[56px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 transition-all cursor-pointer col-span-2 sm:col-span-1 ${
-              localControlOn
-                ? 'border-emerald-500 bg-emerald-500/15 text-emerald-100'
-                : 'border-[var(--vr-border)] bg-[var(--vr-panel)] text-[var(--vr-text)] hover:border-zinc-500'
-            }`}
-          >
-            <span className="flex items-center gap-2 text-left">
-              <Radio
-                className={`h-5 w-5 shrink-0 ${
-                  localControlOn ? 'text-emerald-400' : 'text-[var(--vr-muted)]'
-                }`}
-                aria-hidden="true"
-              />
-              <span>
-                <span className="block text-xs font-bold uppercase">Local Ctrl</span>
-                <span className="block text-[11px] font-mono">
-                  {localControlOn ? 'LOCAL ON' : 'LOCAL OFF'}
-                </span>
-              </span>
-            </span>
-            <span
-              className={`h-3 w-3 rounded-full shrink-0 ${
-                localControlOn
-                  ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
-                  : 'bg-zinc-600'
-              }`}
-              aria-hidden="true"
-            />
-          </button>
-        </div>
-
-        {/* Compact Drawbars + Quick Synth Controls */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
-          <div className="lg:col-span-7">
-            <DrawbarBank compact />
+          {/* Local Control ON/OFF (Critical for Multi-Layer Mode) */}
+          <div className="lg:col-span-4 rounded-xl border border-[var(--vr-border)] bg-[var(--vr-panel)] p-3 flex flex-col justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-[var(--vr-text)]">
+              VR-09 Routing Mode
+            </span>
+            <button
+              type="button"
+              onClick={() => setLocalControl(!localControlOn)}
+              aria-pressed={localControlOn}
+              className={`min-h-[56px] px-3.5 py-2.5 rounded-xl border flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                localControlOn
+                  ? 'border-emerald-500 bg-emerald-500/15 text-emerald-100'
+                  : 'border-[var(--vr-border)] bg-[var(--vr-bg)] text-[var(--vr-text)] hover:border-zinc-500'
+              }`}
+            >
+              <span className="flex items-center gap-2 text-left">
+                <Radio
+                  className={`h-5 w-5 shrink-0 ${
+                    localControlOn ? 'text-emerald-400' : 'text-[var(--vr-muted)]'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  <span className="block text-xs font-bold uppercase">Local Control</span>
+                  <span className="block text-[11px] font-mono">
+                    {localControlOn ? 'LOCAL ON (Reg Mode)' : 'LOCAL OFF (Multi-Layer)'}
+                  </span>
+                </span>
+              </span>
+              <span
+                className={`h-3 w-3 rounded-full shrink-0 ${
+                  localControlOn
+                    ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
+                    : 'bg-zinc-600'
+                }`}
+                aria-hidden="true"
+              />
+            </button>
           </div>
 
-          <div className="lg:col-span-5 rounded-xl border border-[var(--vr-border)] bg-[var(--vr-panel)] p-3 flex flex-col justify-between gap-3">
+          <div className="lg:col-span-8 rounded-xl border border-[var(--vr-border)] bg-[var(--vr-panel)] p-3 flex flex-col justify-between gap-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-[var(--vr-text)]">
-                Quick Synth
+                Quick VA Synth (Hidden Params)
               </span>
 
               {/* Upper / Lower Part Toggle */}
