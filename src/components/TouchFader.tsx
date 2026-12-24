@@ -191,8 +191,14 @@ export function TouchFader({
     );
   }
 
+  const stretchHeight = heightClass.includes('flex-1') || heightClass.includes('h-full');
+
   return (
-    <div className="flex flex-col items-center gap-1.5 select-none">
+    <div
+      className={`flex flex-col items-center gap-1 select-none ${
+        stretchHeight ? 'h-full min-h-0' : ''
+      }`}
+    >
       {/* Numeric LCD readout */}
       <div className="w-full text-center rounded bg-black/75 border border-[var(--vr-border)] px-1.5 py-0.5 text-xs lcd-readout tabular-nums font-semibold">
         {displayValue}

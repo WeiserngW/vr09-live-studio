@@ -162,9 +162,9 @@ export function TopBar({
     globalTranspose > 0 ? `+${globalTranspose}` : String(globalTranspose);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--vr-border)] bg-[var(--vr-panel)]/95 backdrop-blur-md">
+    <header className="shrink-0 z-30 border-b border-[var(--vr-border)] bg-[var(--vr-panel)]/95 backdrop-blur-md">
       {/* Primary Safety & Status Row */}
-      <div className="px-3 py-2 flex flex-wrap items-center justify-between gap-2.5">
+      <div className="px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-1.5">
         {/* Left: Brand + MIDI Status + TX/RX LEDs + Mode Badge */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="hidden xl:flex items-center gap-2 pr-1">
@@ -395,7 +395,7 @@ export function TopBar({
       {/* View Navigation Tabs Row */}
       <nav
         aria-label="Studio Views"
-        className="px-3 pb-2 flex items-center gap-2 overflow-x-auto"
+        className="px-2.5 pb-1.5 flex items-center gap-1.5 overflow-x-auto"
       >
         {VIEW_TABS.map((tab) => {
           const Icon = tab.icon;

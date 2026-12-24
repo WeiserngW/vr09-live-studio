@@ -29,7 +29,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-dvh bg-[var(--vr-bg)] text-[var(--vr-text)] flex flex-col">
+    <div className="h-dvh w-screen overflow-hidden bg-[var(--vr-bg)] text-[var(--vr-text)] flex flex-col">
       <TopBar
         activeView={activeView}
         onChangeView={setActiveView}
@@ -40,7 +40,11 @@ export function App() {
         onToggleAiAssistant={() => setAiAssistantOpen((v) => !v)}
       />
 
-      <main className="flex-1 pb-8">
+      <main
+        className={`flex-1 min-h-0 flex flex-col ${
+          activeView === 'master' ? 'overflow-hidden' : 'overflow-y-auto pb-6'
+        }`}
+      >
         {activeView === 'master' && (
           <MasterView onPickToneForLayer={handlePickToneForLayer} />
         )}
