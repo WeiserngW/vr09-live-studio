@@ -14,14 +14,12 @@ import {
   SlidersHorizontal,
   Sparkles,
   Terminal,
-  Zap,
 } from 'lucide-react';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { useStudioStore } from '../store/useStudioStore';
 
 export type StudioView =
   | 'master'
-  | 'quick-play'
   | 'multi-layer'
   | 'tone-finder'
   | 'deep-edit'
@@ -41,10 +39,9 @@ const VIEW_TABS: ReadonlyArray<{
   id: StudioView;
   label: string;
   shortLabel: string;
-  icon: typeof Zap;
+  icon: typeof LayoutGrid;
 }> = [
   { id: 'master', label: 'Master Panel', shortLabel: 'Master', icon: LayoutGrid },
-  { id: 'quick-play', label: 'Quick Play', shortLabel: 'Quick', icon: Zap },
   { id: 'multi-layer', label: 'Multi-Layer', shortLabel: 'Layers', icon: Layers },
   { id: 'tone-finder', label: 'Tone Finder', shortLabel: 'Tones', icon: Search },
   { id: 'deep-edit', label: 'Deep Edit', shortLabel: 'Edit', icon: Sliders },

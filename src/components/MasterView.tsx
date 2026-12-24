@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   Drum,
   Lock,
   Music2,
   Play,
+  Plus,
   Power,
   Search,
   Shield,
   Square,
+  Volume2,
+  VolumeX,
   Waves,
+  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -93,6 +98,7 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
   const presets = useStudioStore((s) => s.presets);
   const activePresetId = useStudioStore((s) => s.activePresetId);
   const recallPreset = useStudioStore((s) => s.recallPreset);
+  const saveCurrentAsPreset = useStudioStore((s) => s.saveCurrentAsPreset);
   const addLayer = useStudioStore((s) => s.addLayer);
   const updateLayer = useStudioStore((s) => s.updateLayer);
   const setLayerVolume = useStudioStore((s) => s.setLayerVolume);
@@ -121,6 +127,8 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
   const [groovePlaying, setGroovePlaying] = useState(false);
   const [grooveStep, setGrooveStep] = useState(0);
   const [activePadId, setActivePadId] = useState<string | null>(null);
+  const [saveOpen, setSaveOpen] = useState(false);
+  const [presetName, setPresetName] = useState('');
 
   const grooveStepRef = useRef(0);
   const grooveIdRef = useRef(grooveId);
@@ -155,6 +163,20 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
   const organLayer = useMemo(() => findSectionLayer(layers, 'organ'), [layers]);
   const pianoLayer = useMemo(() => findSectionLayer(layers, 'piano'), [layers]);
   const synthLayer = useMemo(() => findSectionLayer(layers, 'synth'), [layers]);
+  const extraLayers = useMemo(() => {
+    const usedIds = new Set(
+      [organLayer?.id, pianoLayer?.id, synthLayer?.id].filter(Boolean) as string[],
+    );
+    return layers.filter((l) => !usedIds.has(l.id));
+  }, [layers, organLayer, pianoLayer, synthLayer]);
+
+  const handleSavePreset = () => {
+    const trimmed = presetName.trim();
+    if (!trimmed) return;
+    saveCurrentAsPreset(trimmed);
+    setPresetName('');
+    setSaveOpen(false);
+  };
 
   const organActive = Boolean(organLayer && organLayer.enabled && !organLayer.muted);
   const pianoActive = Boolean(pianoLayer && pianoLayer.enabled && !pianoLayer.muted);
@@ -283,6 +305,48 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
             </button>
           );
         })}
+
+        {saveOpen ? (
+          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+            <input
+              type="text"
+              value={presetName}
+              onChange={(e) => setPresetName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleSavePreset();
+                if (e.key === 'Escape') setSaveOpen(false);
+              }}
+              placeholder="Preset name..."
+              className="min-h-[44px] w-36 px-2.5 rounded-lg border border-[var(--vr-amber)] bg-[var(--vr-bg)] text-xs text-white focus:outline-none"
+              autoFocus
+            />
+            <button
+              type="button"
+              onClick={handleSavePreset}
+              aria-label="Confirm save preset"
+              className="min-h-[44px] min-w-[44px] rounded-lg bg-[var(--vr-red)] text-white flex items-center justify-center cursor-pointer"
+            >
+              <Check className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSaveOpen(false)}
+              aria-label="Cancel save preset"
+              className="min-h-[44px] min-w-[44px] rounded-lg border border-[var(--vr-border)] bg-[var(--vr-bg)] text-[var(--vr-muted)] flex items-center justify-center cursor-pointer"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setSaveOpen(true)}
+            className="min-h-[44px] px-3 rounded-lg border border-dashed border-[var(--vr-border)] hover:border-[var(--vr-amber)] bg-[var(--vr-bg)] text-xs font-bold text-[var(--vr-amber)] flex items-center gap-1.5 shrink-0 ml-auto cursor-pointer"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            Save Preset
+          </button>
+        )}
       </section>
 
       {/* NORD / VR-09 4-ZONE MASTER CONSOLE (iPad-exclusive controls; hardware knobs monitored below) */}
@@ -1002,6 +1066,81 @@ export function MasterView({ onPickToneForLayer }: MasterViewProps) {
           </div>
         </section>
       </div>
+
+      {/* ==================== EXTRA MULTI-LAYERS MIXER (when >3 layers active) ==================== */}
+      {extraLayers.length > 0 && (
+        <section
+          aria-label="Additional Layers Mixer"
+          className="rounded-xl border border-[var(--vr-border)] bg-[var(--vr-panel)] p-3 space-y-2.5"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-extrabold uppercase tracking-widest text-[var(--vr-amber)]">
+              EXTRA LAYERS ({extraLayers.length})
+            </span>
+            <span className="text-[10px] font-mono text-[var(--vr-muted)]">
+              Live CC 7 Volume • Mute • Latch
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            {extraLayers.map((layer) => {
+              const toneName = findToneById(layer.toneId)?.name ?? layer.name;
+              const isMuted = layer.muted || !layer.enabled;
+              return (
+                <div
+                  key={layer.id}
+                  className={`rounded-lg border p-2.5 bg-[var(--vr-bg)] flex flex-col gap-2 ${
+                    isMuted ? 'border-[var(--vr-border)] opacity-60' : 'border-sky-500/40'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">{layer.name}</div>
+                      <div className="text-[10px] font-mono text-[var(--vr-muted)] truncate">
+                        Ch {layer.channel} • {toneName}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleLayerMute(layer.id)}
+                        aria-label={isMuted ? `Unmute ${layer.name}` : `Mute ${layer.name}`}
+                        className={`min-h-[40px] min-w-[40px] rounded-lg border flex items-center justify-center cursor-pointer ${
+                          isMuted
+                            ? 'border-[var(--vr-red)]/60 bg-[var(--vr-red)]/15 text-[var(--vr-red)]'
+                            : 'border-emerald-500/50 bg-emerald-500/15 text-emerald-300'
+                        }`}
+                      >
+                        {isMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleLayerLatch(layer.id)}
+                        aria-label={`Toggle latch for ${layer.name}`}
+                        className={`min-h-[40px] min-w-[40px] rounded-lg border flex items-center justify-center cursor-pointer ${
+                          layer.latch
+                            ? 'border-[var(--vr-amber)] bg-[var(--vr-amber)]/20 text-[var(--vr-amber)]'
+                            : 'border-[var(--vr-border)] bg-[var(--vr-panel)] text-[var(--vr-muted)]'
+                        }`}
+                      >
+                        <Lock className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <TouchFader
+                    orientation="horizontal"
+                    label="VOL"
+                    value={layer.volume}
+                    min={0}
+                    max={127}
+                    accent="sky"
+                    onChange={(v) => setLayerVolume(layer.id, v)}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* ==================== MASTER SWELL + LIVE VOICES ==================== */}
       <section

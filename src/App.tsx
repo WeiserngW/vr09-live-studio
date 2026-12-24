@@ -5,7 +5,6 @@ import { MasterView } from './components/MasterView';
 import { MidiMonitorDrawer } from './components/MidiMonitorDrawer';
 import { MidiSetupModal } from './components/MidiSetupModal';
 import { MultiLayerView } from './components/MultiLayerView';
-import { QuickPlayView } from './components/QuickPlayView';
 import { SetlistView } from './components/SetlistView';
 import { ToneFinderView } from './components/ToneFinderView';
 import { TopBar, type StudioView } from './components/TopBar';
@@ -45,7 +44,6 @@ export function App() {
         {activeView === 'master' && (
           <MasterView onPickToneForLayer={handlePickToneForLayer} />
         )}
-        {activeView === 'quick-play' && <QuickPlayView />}
         {activeView === 'multi-layer' && (
           <MultiLayerView onPickToneForLayer={handlePickToneForLayer} />
         )}
