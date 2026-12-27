@@ -123,7 +123,12 @@ export class MidiService implements MidiOutputSink {
     }
 
     try {
-      this.access = await navigator.requestMIDIAccess({ sysex: true });
+      try {
+        this.access = await navigator.requestMIDIAccess({ sysex: true });
+      } catch {
+        // Retry without SysEx (some mobile WebViews allow standard MIDI even when SysEx is blocked)
+        this.access = await navigator.requestMIDIAccess({ sysex: false });
+      }
       this.access.onstatechange = () => {
         this.handleStateChange();
       };
@@ -162,6 +167,11 @@ export class MidiService implements MidiOutputSink {
       }
     }
 
+    // Hot-plug auto-connect: if a VR-09 or MIDI port was plugged in after page load
+    if (!this.selectedInput || !this.selectedOutput) {
+      this.autoSelectVR09Ports();
+    }
+
     if (this.demoMode) {
       this.setStatus('demo');
     } else if (this.selectedOutput) {
@@ -176,8 +186,12 @@ export class MidiService implements MidiOutputSink {
   private autoSelectVR09Ports(): void {
     if (!this.access) return;
 
-    const inputs = Array.from(this.access.inputs.values());
-    const outputs = Array.from(this.access.outputs.values());
+    const inputs = Array.from(this.access.inputs.values()).filter(
+      (p) => p.state !== 'disconnected',
+    );
+    const outputs = Array.from(this.access.outputs.values()).filter(
+      (p) => p.state !== 'disconnected',
+    );
 
     const preferredIn =
       inputs.find((p) => /vr-?09|roland/i.test(p.name ?? '')) ?? inputs[0] ?? null;

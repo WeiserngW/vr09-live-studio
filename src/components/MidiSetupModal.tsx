@@ -229,6 +229,39 @@ export function MidiSetupModal({ open, onClose }: MidiSetupModalProps) {
               </div>
             </div>
 
+            {/* Live iPad / VR-09 Connection Diagnostics */}
+            {midiOutputs.length === 0 && (
+              <div className="rounded-xl border border-[var(--vr-amber)]/50 bg-[var(--vr-amber)]/10 p-3 text-xs space-y-1.5">
+                {typeof navigator === 'undefined' ||
+                typeof navigator.requestMIDIAccess !== 'function' ? (
+                  <>
+                    <div className="font-bold text-[var(--vr-red)]">
+                      Web MIDI ไม่รองรับบนเบราว์เซอร์นี้ (Safari / Chrome บน iPad/iPhone บล็อก Web MIDI)
+                    </div>
+                    <p className="text-[var(--vr-text)]">
+                      บน iPad/iPhone กรุณาเปิดลิงก์นี้ผ่านแอป <strong>Web MIDI Browser</strong> (จาก App Store) เพื่อให้หน้าเว็บมองเห็นสาย USB MIDI ของ VR-09 ครับ
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="font-bold text-[var(--vr-amber)]">
+                      รองรับ Web MIDI แล้ว แต่ยังไม่พบพอร์ต VR-09 (0 MIDI ports)
+                    </div>
+                    <ol className="list-decimal list-inside space-y-0.5 text-[var(--vr-text)]">
+                      <li>
+                        บน VR-09 กด <strong>MENU → SYSTEM → USB Driver</strong> เปลี่ยนเป็น{' '}
+                        <strong>GENERIC</strong> แล้ว <strong>ปิด-เปิดเครื่อง VR-09 ใหม่ 1 ครั้ง</strong>
+                      </li>
+                      <li>
+                        เสียบสาย USB เข้าช่อง <strong>USB COMPUTER</strong> ด้านหลัง VR-09 (ไม่ใช่ช่อง USB MEMORY)
+                      </li>
+                      <li>กดปุ่ม <strong>Scan Ports</strong> ด้านบนอีกครั้ง</li>
+                    </ol>
+                  </>
+                )}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block space-y-1">
                 <span className="text-xs font-semibold text-[var(--vr-text)]">
